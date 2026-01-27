@@ -259,7 +259,6 @@ export function VideoPlayer({
   // Use requestAnimationFrame for smoother time updates during playback
   useEffect(() => {
     let rafId: number | null = null;
-    let lastUpdateTime = 0;
 
     const updateLoop = () => {
       if (videoRef.current && isPlaying) {
@@ -280,10 +279,10 @@ export function VideoPlayer({
 
         const adjustedTime = Math.max(0, displayTime - removedOffset);
 
-        // Only update if changed by more than 0.03s to reduce React state updates
-        if (Math.abs(adjustedTime - lastUpdateTime) > 0.03) {
+        // Only update if changed by more than 0.05s to avoid triggering
+        // excessive re-renders that cause video to reset
+        if (Math.abs(adjustedTime - currentTimeRef.current) > 0.05) {
           onTimeUpdateRef.current?.(adjustedTime);
-          lastUpdateTime = adjustedTime;
         }
 
         rafId = requestAnimationFrame(updateLoop);
