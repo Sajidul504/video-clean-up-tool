@@ -528,6 +528,7 @@ mod tests {
         assert_eq!(WhisperModel::Base.model_name(), "base");
         assert_eq!(WhisperModel::Small.model_name(), "small");
         assert_eq!(WhisperModel::Medium.model_name(), "medium");
+        assert_eq!(WhisperModel::Large.model_name(), "large");
     }
 
     #[test]
@@ -535,6 +536,7 @@ mod tests {
         assert!(WhisperModel::Tiny.size_bytes() < WhisperModel::Base.size_bytes());
         assert!(WhisperModel::Base.size_bytes() < WhisperModel::Small.size_bytes());
         assert!(WhisperModel::Small.size_bytes() < WhisperModel::Medium.size_bytes());
+        assert!(WhisperModel::Medium.size_bytes() < WhisperModel::Large.size_bytes());
     }
 
     #[test]
@@ -550,5 +552,233 @@ mod tests {
         assert_eq!(config.model, WhisperModel::Small);
         assert_eq!(config.language, Some("en".to_string()));
         assert!(config.word_timestamps);
+        assert_eq!(config.threads, 0);
+    }
+
+    #[test]
+    fn test_transcribed_word_structure() {
+        let word = TranscribedWord {
+            id: "test_id".to_string(),
+            word: "hello".to_string(),
+            start_time: 0.0,
+            end_time: 0.5,
+            confidence: 0.95,
+        };
+
+        assert_eq!(word.word, "hello");
+        assert_eq!(word.start_time, 0.0);
+        assert_eq!(word.end_time, 0.5);
+        assert_eq!(word.confidence, 0.95);
+    }
+
+    #[test]
+    fn test_word_timestamp_accuracy() {
+        // Test that timestamps are valid
+        let word = TranscribedWord {
+            id: "test".to_string(),
+            word: "test".to_string(),
+            start_time: 1.0,
+            end_time: 1.5,
+            confidence: 0.9,
+        };
+
+        assert!(word.end_time > word.start_time);
+        assert_eq!(word.end_time - word.start_time, 0.5);
+    }
+
+    #[test]
+    fn test_confidence_score_bounds() {
+        // Test confidence scores are within 0-1
+        let word = TranscribedWord {
+            id: "test".to_string(),
+            word: "test".to_string(),
+            start_time: 0.0,
+            end_time: 0.5,
+            confidence: 0.95,
+        };
+
+        assert!(word.confidence >= 0.0);
+        assert!(word.confidence <= 1.0);
+    }
+
+    #[test]
+    fn test_confidence_edge_cases() {
+        // Test edge cases for confidence scores
+        let min_confidence = 0.0;
+        let max_confidence = 1.0;
+
+        assert!(min_confidence >= 0.0);
+        assert!(max_confidence <= 1.0);
+    }
+
+    #[test]
+    fn test_transcription_result_structure() {
+        let result = TranscriptionResult {
+            clip_id: "clip1".to_string(),
+            words: vec![
+                TranscribedWord {
+                    id: "1".to_string(),
+                    word: "hello".to_string(),
+                    start_time: 0.0,
+                    end_time: 0.5,
+                    confidence: 0.95,
+                },
+            ],
+            full_text: "hello".to_string(),
+            language: "en".to_string(),
+            processing_time: 1.5,
+        };
+
+        assert_eq!(result.clip_id, "clip1");
+        assert_eq!(result.words.len(), 1);
+        assert_eq!(result.full_text, "hello");
+        assert_eq!(result.language, "en");
+        assert_eq!(result.processing_time, 1.5);
+    }
+
+    #[test]
+    fn test_transcription_progress_structure() {
+        let progress = TranscriptionProgress {
+            clip_id: "clip1".to_string(),
+            progress: 50,
+            stage: "Processing".to_string(),
+        };
+
+        assert_eq!(progress.clip_id, "clip1");
+        assert_eq!(progress.progress, 50);
+        assert_eq!(progress.stage, "Processing");
+    }
+
+    #[test]
+    fn test_progress_stage_ordering() {
+        // Test that progress stages follow expected order
+        let stages = vec![
+            "Initializing",
+            "Extracting audio",
+            "Loading Whisper model",
+            "Transcribing audio",
+            "Complete",
+        ];
+
+        // Verify stages are in expected order
+        assert_eq!(stages[0], "Initializing");
+        assert_eq!(stages[4], "Complete");
+    }
+
+    #[test]
+    fn test_progress_bounds() {
+        // Progress should be 0-100
+        let progress = TranscriptionProgress {
+            clip_id: "test".to_string(),
+            progress: 0,
+            stage: "Starting".to_string(),
+        };
+        assert!(progress.progress >= 0 && progress.progress <= 100);
+
+        let progress = TranscriptionProgress {
+            clip_id: "test".to_string(),
+            progress: 100,
+            stage: "Complete".to_string(),
+        };
+        assert!(progress.progress >= 0 && progress.progress <= 100);
+    }
+
+    #[test]
+    fn test_transcription_config_with_language() {
+        let config = TranscriptionConfig {
+            model: WhisperModel::Tiny,
+            language: Some("es".to_string()),
+            word_timestamps: false,
+            threads: 4,
+        };
+
+        assert_eq!(config.model, WhisperModel::Tiny);
+        assert_eq!(config.language, Some("es".to_string()));
+        assert!(!config.word_timestamps);
+        assert_eq!(config.threads, 4);
+    }
+
+    #[test]
+    fn test_transcription_config_no_language() {
+        let config = TranscriptionConfig {
+            model: WhisperModel::Medium,
+            language: None, // Auto-detect
+            word_timestamps: true,
+            threads: 0,
+        };
+
+        assert_eq!(config.model, WhisperModel::Medium);
+        assert!(config.language.is_none());
+        assert!(config.word_timestamps);
+    }
+
+    #[test]
+    fn test_transcription_error_structure() {
+        let error = TranscriptionError {
+            clip_id: "clip1".to_string(),
+            error: "Failed to transcribe".to_string(),
+        };
+
+        assert_eq!(error.clip_id, "clip1");
+        assert_eq!(error.error, "Failed to transcribe");
+    }
+
+    #[test]
+    fn test_model_path_format() {
+        let model = WhisperModel::Small;
+        let models_dir = std::env::temp_dir().join("whisper-models");
+        let expected_path = models_dir.join("ggml-small.bin");
+
+        assert!(expected_path.to_str().unwrap().contains("ggml-small.bin"));
+    }
+
+    #[test]
+    fn test_word_duration_calculation() {
+        let word = TranscribedWord {
+            id: "test".to_string(),
+            word: "test".to_string(),
+            start_time: 1.0,
+            end_time: 1.5,
+            confidence: 0.9,
+        };
+
+        let duration = word.end_time - word.start_time;
+        assert_eq!(duration, 0.5);
+    }
+
+    #[test]
+    fn test_transcription_serialization() {
+        let result = TranscriptionResult {
+            clip_id: "clip1".to_string(),
+            words: vec![],
+            full_text: "test".to_string(),
+            language: "en".to_string(),
+            processing_time: 1.0,
+        };
+
+        let json = serde_json::to_string(&result);
+        assert!(json.is_ok());
+
+        let parsed: Result<TranscriptionResult, _> = serde_json::from_str(&json.unwrap());
+        assert!(parsed.is_ok());
+    }
+
+    #[test]
+    fn test_word_serialization() {
+        let word = TranscribedWord {
+            id: "1".to_string(),
+            word: "hello".to_string(),
+            start_time: 0.0,
+            end_time: 0.5,
+            confidence: 0.95,
+        };
+
+        let json = serde_json::to_string(&word);
+        assert!(json.is_ok());
+
+        let parsed: Result<TranscribedWord, _> = serde_json::from_str(&json.unwrap());
+        assert!(parsed.is_ok());
+        let parsed_word = parsed.unwrap();
+        assert_eq!(parsed_word.word, "hello");
     }
 }

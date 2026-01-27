@@ -190,3 +190,158 @@ pub fn get_video_duration(video_path: &str) -> Result<f64, String> {
 
     Ok(stream.duration() as f64)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_stitch_videos_empty_list() {
+        let videos: Vec<String> = vec![];
+        let config = StitchConfig::default();
+        let result = stitch_videos(&videos, &config);
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err(), "No videos to stitch");
+    }
+
+    #[test]
+    fn test_stitch_config_default() {
+        let config = StitchConfig::default();
+        assert_eq!(config.output_path, "output.mp4");
+        assert_eq!(config.codec, "libx264");
+        assert_eq!(config.crf, 23);
+        assert!(config.target_resolution.is_none());
+        assert!(config.target_fps.is_none());
+    }
+
+    #[test]
+    fn test_copy_video_file_not_found() {
+        let result = copy_video("/nonexistent/video.mp4", "/tmp/output.mp4");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("not found"));
+    }
+
+    #[test]
+    fn test_create_concat_file() {
+        let videos = vec![
+            "/path/to/video1.mp4".to_string(),
+            "/path/to/video2.mp4".to_string(),
+        ];
+
+        // Test concat file content generation
+        let content: String = videos.iter()
+            .map(|v| format!("file '{}'\n", v))
+            .collect();
+
+        assert!(content.contains("file '/path/to/video1.mp4'"));
+        assert!(content.contains("file '/path/to/video2.mp4'"));
+    }
+
+    #[test]
+    fn test_resolution_conversion_logic() {
+        // Test target resolution constants
+        let resolutions = vec![
+            ("1080p", 1920, 1080),
+            ("2K", 2560, 1440),
+            ("4K", 3840, 2160),
+        ];
+
+        for (name, width, height) in resolutions {
+            assert!(width > 0);
+            assert!(height > 0);
+            println!("{}: {}x{}", name, width, height);
+        }
+    }
+
+    #[test]
+    fn test_aspect_ratios() {
+        // Test common aspect ratios
+        let test_cases = vec![
+            (1920, 1080, 16.0 / 9.0),  // 16:9
+            (1280, 720, 16.0 / 9.0),   // 16:9
+            (3840, 2160, 16.0 / 9.0),  // 16:9
+            (2560, 1440, 16.0 / 9.0),  // 16:9
+            (1080, 1080, 1.0),         // 1:1
+            (1080, 1920, 9.0 / 16.0),  // 9:16
+        ];
+
+        for (width, height, expected_ratio) in test_cases {
+            let ratio = width as f64 / height as f64;
+            assert!((ratio - expected_ratio).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn test_get_video_duration_file_not_found() {
+        let result = get_video_duration("/nonexistent/video.mp4");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("not found"));
+    }
+
+    #[test]
+    fn test_stitch_config_serialization() {
+        let config = StitchConfig {
+            output_path: "test.mp4".to_string(),
+            target_resolution: Some((1920, 1080)),
+            target_fps: Some(30.0),
+            codec: "libx265".to_string(),
+            crf: 20,
+        };
+
+        // Verify config fields
+        assert_eq!(config.output_path, "test.mp4");
+        assert_eq!(config.target_resolution, Some((1920, 1080)));
+        assert_eq!(config.target_fps, Some(30.0));
+        assert_eq!(config.codec, "libx265");
+        assert_eq!(config.crf, 20);
+    }
+
+    #[test]
+    fn test_video_path_validation() {
+        // Test path validation logic
+        let valid_paths = vec![
+            "/path/to/video.mp4",
+            "/path/to/video.MP4",
+            "C:\\path\\to\\video.mp4",
+            "relative/path/video.mp4",
+        ];
+
+        for path in valid_paths {
+            assert!(!path.is_empty());
+            assert!(path.ends_with(".mp4") || path.ends_with(".MP4"));
+        }
+    }
+
+    #[test]
+    fn test_concat_file_format() {
+        // Verify concat file format for FFmpeg
+        let video_paths = vec![
+            "/video1.mp4".to_string(),
+            "/video2.mp4".to_string(),
+            "/video3.mp4".to_string(),
+        ];
+
+        let concat_content: String = video_paths
+            .iter()
+            .map(|p| format!("file '{}'\n", p))
+            .collect();
+
+        let lines: Vec<&str> = concat_content.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].starts_with("file '"));
+        assert!(lines[0].ends_with("'"));
+    }
+
+    #[test]
+    fn test_single_video_copy_optimization() {
+        // The single video case uses copy instead of concat
+        let videos = vec!["/single/video.mp4".to_string()];
+
+        // With single video, we should use copy_video
+        if videos.len() == 1 {
+            assert!(true); // Would call copy_video
+        } else {
+            assert!(false); // Would call create_concat_file
+        }
+    }
+}

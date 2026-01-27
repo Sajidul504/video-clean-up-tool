@@ -334,4 +334,174 @@ mod tests {
         let conf_max = calculate_silence_confidence(0.02, 0.02);
         assert_eq!(conf_max, 0.0);
     }
+
+    #[test]
+    fn test_config_validation_negative_threshold() {
+        // Negative thresholds should still work (would be invalid in practice)
+        let conf = calculate_silence_confidence(0.01, -0.02);
+        // Division would result in negative, but min with 1.0 handles it
+        assert!(conf <= 1.0);
+    }
+
+    #[test]
+    fn test_config_validation_invalid_duration() {
+        // Test with zero or negative duration
+        let conf = SilenceDetectionConfig {
+            min_duration: 0.0,
+            amplitude_threshold: 0.02,
+            padding: 0.1,
+        };
+
+        assert_eq!(conf.min_duration, 0.0);
+        assert_eq!(conf.amplitude_threshold, 0.02);
+    }
+
+    #[test]
+    fn test_audio_sample_rate_handling() {
+        // Test common sample rates
+        let sample_rates = vec![8000, 16000, 44100, 48000];
+
+        for rate in sample_rates {
+            let window_size = (rate * 10) / 1000; // 10ms windows
+            assert!(window_size > 0);
+        }
+    }
+
+    #[test]
+    fn test_channel_count_validation() {
+        // Mono: 1 channel
+        let channels_mono: u32 = 1;
+        assert_eq!(channels_mono, 1);
+
+        // Stereo: 2 channels
+        let channels_stereo: u32 = 2;
+        assert_eq!(channels_stereo, 2);
+
+        // Surround: 6 channels
+        let channels_surround: u32 = 6;
+        assert_eq!(channels_surround, 6);
+    }
+
+    #[test]
+    fn test_silence_segment_structure() {
+        let segment = SilenceSegment {
+            start: 1.0,
+            end: 2.0,
+            duration: 1.0,
+            confidence: 0.9,
+        };
+
+        assert_eq!(segment.start, 1.0);
+        assert_eq!(segment.end, 2.0);
+        assert_eq!(segment.duration, 1.0);
+        assert_eq!(segment.confidence, 0.9);
+    }
+
+    #[test]
+    fn test_audio_analysis_result_structure() {
+        let result = AudioAnalysisResult {
+            duration: 10.0,
+            silences: vec![],
+            sample_rate: 48000,
+            channels: 2,
+        };
+
+        assert_eq!(result.duration, 10.0);
+        assert!(result.silences.is_empty());
+        assert_eq!(result.sample_rate, 48000);
+        assert_eq!(result.channels, 2);
+    }
+
+    #[test]
+    fn test_silence_confidence_above_threshold() {
+        // When RMS is above threshold, confidence should be 0
+        let conf = calculate_silence_confidence(0.03, 0.02);
+        assert_eq!(conf, 0.0);
+    }
+
+    #[test]
+    fn test_silence_confidence_below_threshold() {
+        // When RMS is below threshold, confidence should be > 0
+        let conf = calculate_silence_confidence(0.01, 0.02);
+        assert!(conf > 0.0);
+    }
+
+    #[test]
+    fn test_audio_analysis_config_default() {
+        let config = AudioAnalysisConfig::default();
+        assert_eq!(config.silence.min_duration, 0.5);
+        assert_eq!(config.silence.amplitude_threshold, 0.02);
+        assert!(!config.extract_features);
+        assert_eq!(config.n_mfcc, 13);
+    }
+
+    #[test]
+    fn test_window_size_calculation() {
+        // Test window size calculation for different sample rates
+        let sample_rate = 48000;
+        let window_ms = 10;
+        let window_size = (sample_rate * window_ms) / 1000;
+        assert_eq!(window_size, 480);
+
+        let sample_rate = 16000;
+        let window_size = (sample_rate * window_ms) / 1000;
+        assert_eq!(window_size, 160);
+    }
+
+    #[test]
+    fn test_rms_calculation() {
+        // Test RMS calculation logic
+        let samples = vec![0.5, 0.5, 0.5, 0.5];
+        let sum_of_squares: f32 = samples.iter().map(|&s| s * s).sum();
+        let rms = (sum_of_squares / samples.len() as f32).sqrt();
+
+        assert_eq!(rms, 0.5);
+    }
+
+    #[test]
+    fn test_rms_zero_samples() {
+        let samples = vec![0.0, 0.0, 0.0];
+        let sum_of_squares: f32 = samples.iter().map(|&s| s * s).sum();
+        let rms = (sum_of_squares / samples.len() as f32).sqrt();
+
+        assert_eq!(rms, 0.0);
+    }
+
+    #[test]
+    fn test_padding_calculation() {
+        let silence_start: f64 = 1.0;
+        let silence_end: f64 = 2.0;
+        let padding: f64 = 0.1;
+
+        let padded_start = (silence_start - padding).max(0.0);
+        let padded_end = silence_end + padding;
+
+        assert_eq!(padded_start, 0.9);
+        assert_eq!(padded_end, 2.1);
+    }
+
+    #[test]
+    fn test_padding_at_zero() {
+        let silence_start: f64 = 0.05;
+        let padding: f64 = 0.1;
+
+        let padded_start = (silence_start - padding).max(0.0);
+        assert_eq!(padded_start, 0.0); // Should not go negative
+    }
+
+    #[test]
+    fn test_serialization() {
+        let segment = SilenceSegment {
+            start: 1.0,
+            end: 2.0,
+            duration: 1.0,
+            confidence: 0.9,
+        };
+
+        let json = serde_json::to_string(&segment);
+        assert!(json.is_ok());
+
+        let parsed: Result<SilenceSegment, _> = serde_json::from_str(&json.unwrap());
+        assert!(parsed.is_ok());
+    }
 }

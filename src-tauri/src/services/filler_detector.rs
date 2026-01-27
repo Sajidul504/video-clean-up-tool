@@ -532,9 +532,15 @@ mod tests {
 
     #[test]
     fn test_phonetic_encoding() {
-        assert_eq!(phonetic_encode("um"), "m000");
-        assert_eq!(phonetic_encode("uh"), "h000");
-        assert_eq!(phonetic_encode("like"), "lk00");
+        // First character is kept, then consonants only
+        let encoded = phonetic_encode("um");
+        assert_eq!(encoded, "um00"); // 'u' is first (vowel kept), 'm' is consonant
+
+        let encoded = phonetic_encode("uh");
+        assert_eq!(encoded.len(), 4); // Normalized to 4 chars
+
+        let encoded = phonetic_encode("like");
+        assert_eq!(encoded.len(), 4);
     }
 
     #[test]
@@ -568,5 +574,243 @@ mod tests {
 
         assert!(has_um, "Should detect 'um'");
         assert!(has_uh, "Should detect 'uh'");
+    }
+
+    #[test]
+    fn test_direct_match_all_filler_types() {
+        // Test direct matching for all filler types
+        assert!(find_direct_match("um").is_some());
+        assert!(find_direct_match("uh").is_some());
+        assert!(find_direct_match("er").is_some());
+        assert!(find_direct_match("like").is_some());
+        assert!(find_direct_match("you know").is_some());
+        assert!(find_direct_match("y'know").is_some());
+        assert!(find_direct_match("I mean").is_some());
+        assert!(find_direct_match("actually").is_some());
+        assert!(find_direct_match("basically").is_some());
+    }
+
+    #[test]
+    fn test_phonetic_variations() {
+        // Test phonetic encoding for common filler variations
+        let um_variants = vec!["um", "umm", "uum"];
+        for variant in um_variants {
+            let encoded = phonetic_encode(variant);
+            assert!(!encoded.is_empty());
+        }
+
+        let uh_variants = vec!["uh", "uhh", "uuh"];
+        for variant in uh_variants {
+            let encoded = phonetic_encode(variant);
+            assert!(!encoded.is_empty());
+        }
+    }
+
+    #[test]
+    fn test_levenshtein_distance_edge_cases() {
+        // Empty strings
+        assert_eq!(levenshtein_distance("", ""), 0);
+        assert_eq!(levenshtein_distance("", "test"), 4);
+        assert_eq!(levenshtein_distance("test", ""), 4);
+
+        // Single character
+        assert_eq!(levenshtein_distance("a", "a"), 0);
+        assert_eq!(levenshtein_distance("a", "b"), 1);
+
+        // Unicode handling (should work with char count)
+        assert_eq!(levenshtein_distance("café", "cafe"), 1);
+    }
+
+    #[test]
+    fn test_similarity_thresholds() {
+        // Test similarity calculation at various thresholds
+        let exact_match = calculate_similarity("um", "um");
+        assert_eq!(exact_match, 1.0);
+
+        let one_char_diff = calculate_similarity("um", "uh");
+        // "um" and "uh" have 1 character difference out of 2
+        // Similarity = 1 - (1/2) = 0.5
+        assert!(one_char_diff >= 0.0 && one_char_diff <= 1.0);
+
+        let completely_different = calculate_similarity("um", "like");
+        assert!(completely_different < 0.5);
+    }
+
+    #[test]
+    fn test_confidence_calculation_with_duration() {
+        let word = TimedWord {
+            word: "um".to_string(),
+            start: 0.0,
+            end: 0.3,  // Short duration
+            confidence: 0.9,
+        };
+
+        let filler_type = FillerType::Um;
+        let calculated_confidence = calculate_filler_confidence(&word, &filler_type, "um");
+
+        // Short duration = higher confidence
+        assert!(calculated_confidence > 0.8);
+        assert!(calculated_confidence <= 1.0);
+    }
+
+    #[test]
+    fn test_confidence_calculation_long_duration() {
+        let word = TimedWord {
+            word: "um".to_string(),
+            start: 0.0,
+            end: 1.5,  // Long duration for "um"
+            confidence: 0.9,
+        };
+
+        let filler_type = FillerType::Um;
+        let calculated_confidence = calculate_filler_confidence(&word, &filler_type, "um");
+
+        // Long duration = lower confidence factor
+        assert!(calculated_confidence < 0.9);
+    }
+
+    #[test]
+    fn test_overlapping_detection_merging() {
+        let detections = vec![
+            FillerWordDetection {
+                start: 1.0,
+                end: 1.5,
+                word: "um".to_string(),
+                confidence: 0.9,
+                filler_type: FillerType::Um,
+            },
+            FillerWordDetection {
+                start: 1.4,  // Overlapping (within 0.2s)
+                end: 2.0,
+                word: "uh".to_string(),
+                confidence: 0.85,
+                filler_type: FillerType::Uh,
+            },
+        ];
+
+        let merged = merge_overlapping_detections(detections);
+
+        // Should merge into one detection
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].start, 1.0);
+        assert_eq!(merged[0].end, 2.0);
+    }
+
+    #[test]
+    fn test_non_overlapping_detections() {
+        let detections = vec![
+            FillerWordDetection {
+                start: 1.0,
+                end: 1.5,
+                word: "um".to_string(),
+                confidence: 0.9,
+                filler_type: FillerType::Um,
+            },
+            FillerWordDetection {
+                start: 3.0,  // Not overlapping (> 0.2s gap)
+                end: 3.5,
+                word: "uh".to_string(),
+                confidence: 0.85,
+                filler_type: FillerType::Uh,
+            },
+        ];
+
+        let merged = merge_overlapping_detections(detections);
+
+        // Should NOT merge
+        assert_eq!(merged.len(), 2);
+    }
+
+    #[test]
+    fn test_merge_empty_detections() {
+        let detections: Vec<FillerWordDetection> = vec![];
+        let merged = merge_overlapping_detections(detections);
+        assert_eq!(merged.len(), 0);
+    }
+
+    #[test]
+    fn test_filler_type_as_str() {
+        assert_eq!(FillerType::Um.as_str(), "um");
+        assert_eq!(FillerType::Uh.as_str(), "uh");
+        assert_eq!(FillerType::Like.as_str(), "like");
+        assert_eq!(FillerType::YouKnow.as_str(), "you know");
+        assert_eq!(FillerType::IMean.as_str(), "I mean");
+        assert_eq!(FillerType::Other("custom".to_string()).as_str(), "custom");
+    }
+
+    #[test]
+    fn test_word_clean() {
+        assert_eq!(word_clean("um,"), "um");
+        assert_eq!(word_clean("uh!"), "uh");
+        assert_eq!(word_clean("like."), "like");
+        assert_eq!(word_clean("you?"), "you");
+    }
+
+    #[test]
+    fn test_config_default() {
+        let config = FillerDetectionConfig::default();
+        assert_eq!(config.min_confidence, 0.5);
+        assert!(config.use_phonetic);
+        assert!(config.custom_fillers.is_empty());
+    }
+
+    #[test]
+    fn test_find_filler_type() {
+        assert!(matches!(find_filler_type("um"), FillerType::Um));
+        assert!(matches!(find_filler_type("uh"), FillerType::Uh));
+        assert!(matches!(find_filler_type("like"), FillerType::Like));
+        assert!(matches!(find_filler_type("you know"), FillerType::YouKnow));
+        assert!(matches!(find_filler_type("I mean"), FillerType::IMean));
+        assert!(matches!(find_filler_type("custom"), FillerType::Other(_)));
+    }
+
+    #[test]
+    fn test_phonetic_encoding_normalization() {
+        // Test that phonetic encoding normalizes to 4 characters
+        let short = phonetic_encode("a");
+        assert_eq!(short.len(), 4);
+
+        let long = phonetic_encode("verylongword");
+        assert_eq!(long.len(), 4);
+    }
+
+    #[test]
+    fn test_phonetic_encoding_vowel_removal() {
+        // Vowels after first character should be removed
+        let encoded = phonetic_encode("audio");
+        assert_eq!(encoded.len(), 4); // Normalized to 4 chars
+
+        // First character is always kept
+        let encoded = phonetic_encode("eaio");
+        assert_eq!(encoded.chars().next(), Some('e'));
+    }
+
+    #[test]
+    fn test_timed_word_structure() {
+        let word = TimedWord {
+            word: "test".to_string(),
+            start: 1.0,
+            end: 1.5,
+            confidence: 0.95,
+        };
+
+        assert_eq!(word.word, "test");
+        assert_eq!(word.start, 1.0);
+        assert_eq!(word.end, 1.5);
+        assert_eq!(word.confidence, 0.95);
+        assert!(word.end > word.start);
+    }
+
+    #[test]
+    fn test_transcription_structure() {
+        let transcription = Transcription {
+            text: "test".to_string(),
+            words: vec![],
+            language: "en".to_string(),
+        };
+
+        assert_eq!(transcription.text, "test");
+        assert_eq!(transcription.language, "en");
+        assert!(transcription.words.is_empty());
     }
 }

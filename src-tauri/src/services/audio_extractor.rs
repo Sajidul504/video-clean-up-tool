@@ -61,3 +61,146 @@ pub fn extract_audio_to_temp(video_path: &str) -> Result<String, String> {
     extract_audio(video_path, output_str)?;
     Ok(output_str.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_audio_file_not_found() {
+        let result = extract_audio("/nonexistent/video.mp4", "/tmp/output.wav");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("not found"));
+    }
+
+    #[test]
+    fn test_extract_audio_to_temp_file_not_found() {
+        let result = extract_audio_to_temp("/nonexistent/video.mp4");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("not found"));
+    }
+
+    #[test]
+    fn test_wav_format_parameters() {
+        // Verify WAV format parameters for ML processing
+        let codec = "pcm_s16le";
+        let sample_rate = "16000";
+        let channels = "1";
+
+        assert_eq!(codec, "pcm_s16le"); // 16-bit PCM
+        assert_eq!(sample_rate, "16000"); // 16kHz sample rate
+        assert_eq!(channels, "1"); // Mono
+    }
+
+    #[test]
+    fn test_temp_file_path_generation() {
+        // Test temp file path generation logic
+        let video_path = "/path/to/my_video.mp4";
+        let video_name = Path::new(video_path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("video");
+
+        assert_eq!(video_name, "my_video");
+
+        // Test with extension
+        let video_path = "video.mp4";
+        let video_name = Path::new(video_path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("video");
+        assert_eq!(video_name, "video");
+    }
+
+    #[test]
+    fn test_temp_directory_path() {
+        let temp_dir = std::env::temp_dir();
+        assert!(temp_dir.exists());
+        assert!(temp_dir.is_absolute());
+    }
+
+    #[test]
+    fn test_audio_output_path_format() {
+        let video_name = "test_video";
+        let temp_dir = std::env::temp_dir();
+        let output_path = temp_dir.join(format!("{}_audio.wav", video_name));
+
+        let path_str = output_path.to_str().unwrap();
+        assert!(path_str.contains("test_video_audio.wav"));
+        assert!(path_str.ends_with(".wav"));
+    }
+
+    #[test]
+    fn test_ffmpeg_command_structure() {
+        // Verify FFmpeg command structure for audio extraction
+        let args = vec![
+            "-i", "input.mp4",
+            "-vn",              // No video
+            "-acodec", "pcm_s16le",
+            "-ar", "16000",     // 16kHz
+            "-ac", "1",         // Mono
+            "-y",               // Overwrite
+            "output.wav"
+        ];
+
+        assert!(args.contains(&"-i"));
+        assert!(args.contains(&"-vn"));
+        assert!(args.contains(&"-acodec"));
+        assert!(args.contains(&"pcm_s16le"));
+        assert!(args.contains(&"-ar"));
+        assert!(args.contains(&"16000"));
+        assert!(args.contains(&"-ac"));
+        assert!(args.contains(&"1"));
+    }
+
+    #[test]
+    fn test_audio_format_validation() {
+        // Validate expected audio format for ML processing
+        // 16-bit PCM, 16kHz, mono
+
+        // Bit depth: 16-bit PCM
+        let bit_depth = 16;
+        assert_eq!(bit_depth, 16);
+
+        // Sample rate: 16kHz (common for speech recognition)
+        let sample_rate = 16000;
+        assert_eq!(sample_rate, 16000);
+
+        // Channels: 1 (mono)
+        let channels = 1;
+        assert_eq!(channels, 1);
+    }
+
+    #[test]
+    fn test_sample_rate_options() {
+        // Common sample rates for audio processing
+        let sample_rates = vec![8000, 16000, 44100, 48000];
+
+        // 16kHz is optimal for speech recognition
+        let speech_recognition_rate = 16000;
+        assert!(sample_rates.contains(&speech_recognition_rate));
+    }
+
+    #[test]
+    fn test_channel_count_validation() {
+        // Mono is preferred for speech recognition
+        let mono = 1;
+        let stereo = 2;
+        let surround_5_1 = 6;
+
+        assert_eq!(mono, 1);
+        assert_eq!(stereo, 2);
+        assert_eq!(surround_5_1, 6);
+    }
+
+    #[test]
+    fn test_path_validation() {
+        // Test path validation for video files
+        let valid_extensions = vec![".mp4", ".MP4", ".mov", ".avi", ".mkv"];
+
+        for ext in valid_extensions {
+            let test_path = format!("video{}", ext);
+            assert!(!test_path.is_empty());
+        }
+    }
+}

@@ -46,7 +46,7 @@ const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContent
       <div
         ref={ref}
         className={cn(
-          "absolute z-50 min-w-[8rem] overflow-hidden rounded-md border border-border bg-zinc-800 p-1 shadow-md",
+          "absolute z-50 min-w-[8rem] overflow-hidden rounded-md border border-border bg-popover p-1 shadow-md",
           align === "center" && "left-1/2 -translate-x-1/2",
           align === "end" && "right-0",
           className
@@ -72,8 +72,8 @@ const DropdownMenuItem = React.forwardRef<HTMLButtonElement, DropdownMenuItemPro
         ref={ref}
         className={cn(
           "relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors",
-          "hover:bg-zinc-700 hover:text-accent-foreground",
-          "focus:bg-zinc-700 focus:text-accent-foreground",
+          "hover:bg-muted hover:text-accent-foreground",
+          "focus:bg-muted focus:text-accent-foreground",
           inset && "pl-8",
           className
         )}

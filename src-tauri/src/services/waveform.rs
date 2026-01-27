@@ -160,3 +160,162 @@ pub fn generate_waveform_async(
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_generate_waveform_file_not_found() {
+        let result = generate_waveform("/nonexistent/video.mp4", 10);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("not found"));
+    }
+
+    #[test]
+    fn test_waveform_data_structure() {
+        let data = WaveformData {
+            amplitudes: vec![0.0, 0.5, 1.0, 0.5, 0.0],
+            samples_per_second: 10,
+            duration: 0.5,
+        };
+
+        assert_eq!(data.amplitudes.len(), 5);
+        assert_eq!(data.samples_per_second, 10);
+        assert_eq!(data.duration, 0.5);
+    }
+
+    #[test]
+    fn test_amplitude_normalization() {
+        // Test normalization logic
+        let mut amplitudes = vec![0.0, 0.5, 2.0, 1.5, 0.0];
+        let max_amp = amplitudes.iter().cloned().fold(0.0_f32, |a, b| a.max(b));
+
+        if max_amp > 0.0 {
+            for amp in &mut amplitudes {
+                *amp /= max_amp;
+            }
+        }
+
+        // After normalization, max should be 1.0
+        assert_eq!(amplitudes[2], 1.0);
+
+        // All values should be in 0-1 range
+        for amp in &amplitudes {
+            assert!(*amp >= 0.0 && *amp <= 1.0);
+        }
+    }
+
+    #[test]
+    fn test_amplitude_normalization_empty() {
+        let amplitudes: Vec<f32> = vec![];
+        let max_amp = amplitudes.iter().cloned().fold(0.0_f32, |a, b| a.max(b));
+        assert_eq!(max_amp, 0.0);
+    }
+
+    #[test]
+    fn test_amplitude_normalization_all_zeros() {
+        let amplitudes = vec![0.0, 0.0, 0.0];
+        let max_amp = amplitudes.iter().cloned().fold(0.0_f32, |a, b| a.max(b));
+        assert_eq!(max_amp, 0.0);
+    }
+
+    #[test]
+    fn test_samples_per_second_calculation() {
+        // Test target samples calculation
+        let duration_sec = 5.0;
+        let samples_per_second = 10;
+        let target_samples = (duration_sec * samples_per_second as f64) as usize;
+        assert_eq!(target_samples, 50);
+
+        // Test with different sample rates
+        let duration_sec = 10.0;
+        let samples_per_second = 100;
+        let target_samples = (duration_sec * samples_per_second as f64) as usize;
+        assert_eq!(target_samples, 1000);
+    }
+
+    #[test]
+    fn test_samples_per_window_calculation() {
+        // Test window size calculation for different sample rates
+        let sample_rate = 48000;
+        let samples_per_second = 10;
+        let samples_per_window = ((sample_rate as f64) / samples_per_second as f64) as usize;
+        assert_eq!(samples_per_window, 4800);
+
+        // For 16kHz
+        let sample_rate = 16000;
+        let samples_per_second = 100;
+        let samples_per_window = ((sample_rate as f64) / samples_per_second as f64) as usize;
+        assert_eq!(samples_per_window, 160);
+
+        // Window should be at least 1 (handle division that results in 0)
+        let sample_rate = 8000;
+        let samples_per_second = 10000;
+        let raw_calc = (sample_rate as f64) / samples_per_second as f64;
+        let samples_per_window = if raw_calc < 1.0 { 1 } else { raw_calc as usize };
+        // With these values, raw_calc would be 0.8, so we clamp to 1
+        assert_eq!(samples_per_window, 1);
+    }
+
+    #[test]
+    fn test_waveform_padding() {
+        // Test that waveform pads to target samples
+        let mut amplitudes = vec![0.5, 0.7];
+        let target_samples = 5;
+
+        while amplitudes.len() < target_samples {
+            amplitudes.push(0.0);
+        }
+
+        assert_eq!(amplitudes.len(), 5);
+        assert_eq!(amplitudes[2], 0.0);
+        assert_eq!(amplitudes[3], 0.0);
+        assert_eq!(amplitudes[4], 0.0);
+    }
+
+    #[test]
+    fn test_different_sample_rates() {
+        // Test common sample rates
+        let rates = vec![16000, 44100, 48000];
+
+        for rate in rates {
+            let samples_per_second = 10;
+            let samples_per_window = ((rate as f64) / samples_per_second as f64) as usize;
+            assert!(samples_per_window > 0);
+        }
+    }
+
+    #[test]
+    fn test_mono_vs_stereo_audio() {
+        // Mono: 1 channel
+        let channels_mono = 1;
+        let num_samples = 100;
+        let total_samples_mono = num_samples * channels_mono;
+        assert_eq!(total_samples_mono, 100);
+
+        // Stereo: 2 channels
+        let channels_stereo = 2;
+        let total_samples_stereo = num_samples * channels_stereo;
+        assert_eq!(total_samples_stereo, 200);
+    }
+
+    #[test]
+    fn test_waveform_serialization() {
+        let data = WaveformData {
+            amplitudes: vec![0.0, 0.5, 1.0],
+            samples_per_second: 10,
+            duration: 0.3,
+        };
+
+        // Test that WaveformData can be serialized (required for Tauri)
+        let json = serde_json::to_string(&data);
+        assert!(json.is_ok());
+
+        let parsed: Result<WaveformData, _> = serde_json::from_str(&json.unwrap());
+        assert!(parsed.is_ok());
+        let parsed_data = parsed.unwrap();
+        assert_eq!(parsed_data.amplitudes, data.amplitudes);
+        assert_eq!(parsed_data.samples_per_second, data.samples_per_second);
+    }
+}

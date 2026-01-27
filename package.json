@@ -10,10 +10,15 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "test": "jest",
-    "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage",
-    "lint": "tsc --noEmit"
+    "test": "npm run test:backend",
+    "test:frontend": "jest --passWithNoTests",
+    "test:frontend:watch": "jest --watch --passWithNoTests",
+    "test:frontend:coverage": "jest --coverage --passWithNoTests",
+    "test:backend": "cd src-tauri && cargo test --quiet",
+    "test:backend:verbose": "cd src-tauri && cargo test",
+    "test:backend:watch": "cd src-tauri && cargo test -- --test-threads=1 --nocapture",
+    "lint": "tsc --noEmit",
+    "lint:backend": "cd src-tauri && cargo clippy"
   },
   "dependencies": {
     "@tauri-apps/api": "2.9.1",

@@ -345,4 +345,143 @@ mod tests {
         assert!(url.contains("ggml-small.bin"));
         assert!(url.contains("huggingface.co"));
     }
+
+    #[test]
+    fn test_download_url_all_models() {
+        let model_names = vec!["tiny", "base", "small", "medium", "large"];
+
+        for name in model_names {
+            let url = get_model_download_url(name).unwrap();
+            assert!(url.contains("huggingface.co"));
+            assert!(url.contains("ggerganov/whisper.cpp"));
+            assert!(url.contains(&format!("ggml-{}.bin", name)));
+        }
+    }
+
+    #[test]
+    fn test_download_url_invalid_model() {
+        let url = get_model_download_url("invalid_model");
+        assert!(url.is_err());
+    }
+
+    #[test]
+    fn test_model_file_size_calculation() {
+        // Test model size in bytes
+        assert_eq!(WhisperModel::Tiny.size_bytes(), 39 * 1024 * 1024);
+        assert_eq!(WhisperModel::Base.size_bytes(), 74 * 1024 * 1024);
+        assert_eq!(WhisperModel::Small.size_bytes(), 244 * 1024 * 1024);
+        assert_eq!(WhisperModel::Medium.size_bytes(), 769 * 1024 * 1024);
+        assert_eq!(WhisperModel::Large.size_bytes(), 1536 * 1024 * 1024);
+    }
+
+    #[test]
+    fn test_model_size_in_mb() {
+        // Convert to MB for verification
+        let tiny_mb = WhisperModel::Tiny.size_bytes() as f64 / (1024.0 * 1024.0);
+        let base_mb = WhisperModel::Base.size_bytes() as f64 / (1024.0 * 1024.0);
+        let small_mb = WhisperModel::Small.size_bytes() as f64 / (1024.0 * 1024.0);
+
+        assert!((tiny_mb - 39.0).abs() < 0.1);
+        assert!((base_mb - 74.0).abs() < 0.1);
+        assert!((small_mb - 244.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn test_model_display_names() {
+        assert_eq!(WhisperModel::Tiny.display_name(), "Tiny (39MB)");
+        assert_eq!(WhisperModel::Base.display_name(), "Base (74MB)");
+        assert_eq!(WhisperModel::Small.display_name(), "Small (244MB)");
+        assert_eq!(WhisperModel::Medium.display_name(), "Medium (769MB)");
+        assert_eq!(WhisperModel::Large.display_name(), "Large (1.5GB)");
+    }
+
+    #[test]
+    fn test_is_model_downloaded_invalid_name() {
+        let result = is_model_downloaded("invalid_model");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_model_from_str_case_insensitive() {
+        assert_eq!(WhisperModel::from_str("TINY"), Some(WhisperModel::Tiny));
+        assert_eq!(WhisperModel::from_str("Tiny"), Some(WhisperModel::Tiny));
+        assert_eq!(WhisperModel::from_str("tiny"), Some(WhisperModel::Tiny));
+        assert_eq!(WhisperModel::from_str("SMALL"), Some(WhisperModel::Small));
+    }
+
+    #[test]
+    fn test_model_from_str_invalid() {
+        assert_eq!(WhisperModel::from_str("invalid"), None);
+        assert_eq!(WhisperModel::from_str(""), None);
+    }
+
+    #[test]
+    fn test_model_info_serialization() {
+        let info = ModelInfo {
+            name: "small".to_string(),
+            display_name: "Small (244MB)".to_string(),
+            size_bytes: 244 * 1024 * 1024,
+            is_downloaded: false,
+            is_active: true,
+        };
+
+        // Test serialization
+        let json = serde_json::to_string(&info);
+        assert!(json.is_ok());
+
+        // Test deserialization
+        let parsed: Result<ModelInfo, _> = serde_json::from_str(&json.unwrap());
+        assert!(parsed.is_ok());
+        let parsed_info = parsed.unwrap();
+        assert_eq!(parsed_info.name, "small");
+        assert_eq!(parsed_info.size_bytes, 244 * 1024 * 1024);
+    }
+
+    #[test]
+    fn test_download_stage_serialization() {
+        let stages = vec![
+            DownloadStage::Starting,
+            DownloadStage::Downloading,
+            DownloadStage::Verifying,
+            DownloadStage::Complete,
+        ];
+
+        for stage in stages {
+            let json = serde_json::to_string(&stage);
+            assert!(json.is_ok());
+
+            let parsed: Result<DownloadStage, _> = serde_json::from_str(&json.unwrap());
+            assert!(parsed.is_ok());
+        }
+    }
+
+    #[test]
+    fn test_download_progress_structure() {
+        let progress = ModelDownloadProgress {
+            model: "small".to_string(),
+            progress: 50,
+            stage: DownloadStage::Downloading,
+        };
+
+        assert_eq!(progress.model, "small");
+        assert_eq!(progress.progress, 50);
+    }
+
+    #[test]
+    fn test_progress_bounds() {
+        // Progress should be 0-100
+        let progress = ModelDownloadProgress {
+            model: "test".to_string(),
+            progress: 0,
+            stage: DownloadStage::Starting,
+        };
+        assert!(progress.progress <= 100);
+
+        let progress = ModelDownloadProgress {
+            model: "test".to_string(),
+            progress: 100,
+            stage: DownloadStage::Complete,
+        };
+        assert!(progress.progress <= 100);
+    }
 }

@@ -386,6 +386,8 @@ pub fn calculate_edit_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::audio_processor::SilenceSegment;
+    use crate::services::filler_detector::{FillerWordDetection, FillerType};
 
     #[test]
     fn test_segment_merging() {
@@ -464,5 +466,335 @@ mod tests {
         assert_eq!(stats.time_saved, 2.0);
         assert_eq!(stats.filler_count, 1);
         assert_eq!(stats.silence_count, 1);
+    }
+
+    #[test]
+    fn test_segment_merging_adjacent() {
+        // Test adjacent segments (within padding threshold)
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 1.0,
+                end_time: 2.0,
+                duration: 1.0,
+                segment_type: SegmentType::Silence,
+                is_active: false,
+                confidence: 0.8,
+                manually_edited: false,
+                content: "silence".into(),
+            },
+            TimelineSegment {
+                id: "2".into(),
+                clip_id: "clip1".into(),
+                start_time: 2.05,  // Within 0.1 threshold
+                end_time: 3.0,
+                duration: 0.95,
+                segment_type: SegmentType::Silence,
+                is_active: false,
+                confidence: 0.8,
+                manually_edited: false,
+                content: "silence".into(),
+            },
+        ];
+
+        let merged = merge_overlapping_segments(segments);
+
+        // Should merge adjacent segments
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].start_time, 1.0);
+        assert_eq!(merged[0].end_time, 3.0);
+    }
+
+    #[test]
+    fn test_segment_merging_non_overlapping() {
+        // Test non-overlapping segments
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 1.0,
+                end_time: 2.0,
+                duration: 1.0,
+                segment_type: SegmentType::Silence,
+                is_active: false,
+                confidence: 0.8,
+                manually_edited: false,
+                content: "silence".into(),
+            },
+            TimelineSegment {
+                id: "2".into(),
+                clip_id: "clip1".into(),
+                start_time: 3.0,  // More than 0.1 gap
+                end_time: 4.0,
+                duration: 1.0,
+                segment_type: SegmentType::Silence,
+                is_active: false,
+                confidence: 0.8,
+                manually_edited: false,
+                content: "silence".into(),
+            },
+        ];
+
+        let merged = merge_overlapping_segments(segments);
+
+        // Should NOT merge non-overlapping segments
+        assert_eq!(merged.len(), 2);
+    }
+
+    #[test]
+    fn test_segment_merging_nested() {
+        // Test nested segments (one within another)
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 1.0,
+                end_time: 4.0,
+                duration: 3.0,
+                segment_type: SegmentType::Silence,
+                is_active: false,
+                confidence: 0.8,
+                manually_edited: false,
+                content: "silence".into(),
+            },
+            TimelineSegment {
+                id: "2".into(),
+                clip_id: "clip1".into(),
+                start_time: 2.0,
+                end_time: 3.0,
+                duration: 1.0,
+                segment_type: SegmentType::FillerWord,
+                is_active: false,
+                confidence: 0.9,
+                manually_edited: false,
+                content: "um".into(),
+            },
+        ];
+
+        let merged = merge_overlapping_segments(segments);
+
+        // Should merge and take the larger span
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].start_time, 1.0);
+        assert_eq!(merged[0].end_time, 4.0);
+        // Filler word has higher priority
+        assert!(matches!(
+            merged[0].segment_type,
+            SegmentType::FillerWord
+        ));
+    }
+
+    #[test]
+    fn test_segment_merging_empty() {
+        let segments: Vec<TimelineSegment> = vec![];
+        let merged = merge_overlapping_segments(segments);
+        assert_eq!(merged.len(), 0);
+    }
+
+    #[test]
+    fn test_segment_merging_single() {
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 1.0,
+                end_time: 2.0,
+                duration: 1.0,
+                segment_type: SegmentType::Silence,
+                is_active: false,
+                confidence: 0.8,
+                manually_edited: false,
+                content: "silence".into(),
+            },
+        ];
+
+        let merged = merge_overlapping_segments(segments);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].start_time, 1.0);
+        assert_eq!(merged[0].end_time, 2.0);
+    }
+
+    #[test]
+    fn test_priority_handling() {
+        // Test that filler words have higher priority than silences
+        assert_eq!(segment_priority(&SegmentType::FillerWord), 2);
+        assert_eq!(segment_priority(&SegmentType::Silence), 1);
+        assert_eq!(segment_priority(&SegmentType::Speech), 0);
+
+        // Filler word > Silence > Speech
+        assert!(segment_priority(&SegmentType::FillerWord) > segment_priority(&SegmentType::Silence));
+        assert!(segment_priority(&SegmentType::Silence) > segment_priority(&SegmentType::Speech));
+    }
+
+    #[test]
+    fn test_edit_statistics_empty_segments() {
+        let segments: Vec<TimelineSegment> = vec![];
+        let stats = calculate_edit_stats(&segments, 10.0);
+
+        assert_eq!(stats.original_duration, 10.0);
+        assert_eq!(stats.edited_duration, 10.0); // Nothing removed
+        assert_eq!(stats.time_saved, 0.0);
+        assert_eq!(stats.filler_count, 0);
+        assert_eq!(stats.silence_count, 0);
+    }
+
+    #[test]
+    fn test_edit_statistics_all_active() {
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 0.0,
+                end_time: 1.0,
+                duration: 1.0,
+                segment_type: SegmentType::Speech,
+                is_active: true,  // Active, won't be removed
+                confidence: 0.9,
+                manually_edited: false,
+                content: "speech".into(),
+            },
+        ];
+
+        let stats = calculate_edit_stats(&segments, 10.0);
+
+        assert_eq!(stats.time_saved, 0.0); // No inactive segments
+        assert_eq!(stats.removal_percentage, 0.0);
+    }
+
+    #[test]
+    fn test_edit_statistics_mixed_active_states() {
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 0.0,
+                end_time: 1.0,
+                duration: 1.0,
+                segment_type: SegmentType::FillerWord,
+                is_active: false,  // Will be removed
+                confidence: 0.9,
+                manually_edited: false,
+                content: "um".into(),
+            },
+            TimelineSegment {
+                id: "2".into(),
+                clip_id: "clip1".into(),
+                start_time: 2.0,
+                end_time: 3.0,
+                duration: 1.0,
+                segment_type: SegmentType::FillerWord,
+                is_active: true,  // Won't be removed (user kept it)
+                confidence: 0.9,
+                manually_edited: true,
+                content: "um".into(),
+            },
+        ];
+
+        let stats = calculate_edit_stats(&segments, 10.0);
+
+        // Only the inactive segment should count as removable
+        assert_eq!(stats.time_saved, 1.0);
+        assert_eq!(stats.removal_percentage, 10.0);
+        // Still counts both fillers in the count
+        assert_eq!(stats.filler_count, 2);
+    }
+
+    #[test]
+    fn test_removal_percentage_calculation() {
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 0.0,
+                end_time: 5.0,
+                duration: 5.0,
+                segment_type: SegmentType::Silence,
+                is_active: false,
+                confidence: 0.8,
+                manually_edited: false,
+                content: "silence".into(),
+            },
+        ];
+
+        let stats = calculate_edit_stats(&segments, 10.0);
+
+        // 5 seconds removed out of 10 = 50%
+        assert_eq!(stats.removal_percentage, 50.0);
+    }
+
+    #[test]
+    fn test_removal_percentage_zero_duration() {
+        let segments: Vec<TimelineSegment> = vec![];
+        let stats = calculate_edit_stats(&segments, 0.0);
+
+        // Should handle zero duration gracefully
+        assert_eq!(stats.removal_percentage, 0.0);
+    }
+
+    #[test]
+    fn test_create_speech_segments() {
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 2.0,
+                end_time: 3.0,
+                duration: 1.0,
+                segment_type: SegmentType::FillerWord,
+                is_active: false,
+                confidence: 0.9,
+                manually_edited: false,
+                content: "um".into(),
+            },
+        ];
+
+        let speech_segments = create_speech_segments(&segments, 5.0);
+
+        // Should create speech segments before and after the filler
+        assert_eq!(speech_segments.len(), 2);
+        assert_eq!(speech_segments[0].start_time, 0.0);
+        assert_eq!(speech_segments[0].end_time, 2.0);
+        assert_eq!(speech_segments[1].start_time, 3.0);
+        assert_eq!(speech_segments[1].end_time, 5.0);
+    }
+
+    #[test]
+    fn test_create_speech_segments_no_gaps() {
+        let segments = vec![
+            TimelineSegment {
+                id: "1".into(),
+                clip_id: "clip1".into(),
+                start_time: 0.0,
+                end_time: 5.0,
+                duration: 5.0,
+                segment_type: SegmentType::FillerWord,
+                is_active: false,
+                confidence: 0.9,
+                manually_edited: false,
+                content: "um".into(),
+            },
+        ];
+
+        let speech_segments = create_speech_segments(&segments, 5.0);
+
+        // No gaps, so no speech segments
+        assert_eq!(speech_segments.len(), 0);
+    }
+
+    #[test]
+    fn test_segment_type_as_str() {
+        assert_eq!(SegmentType::FillerWord.as_str(), "filler_word");
+        assert_eq!(SegmentType::Silence.as_str(), "silence");
+        assert_eq!(SegmentType::Speech.as_str(), "speech");
+    }
+
+    #[test]
+    fn test_config_default_values() {
+        let config = SegmentAnalysisConfig::default();
+        assert_eq!(config.min_silence_duration, 0.5);
+        assert_eq!(config.silence_threshold, 0.02);
+        assert_eq!(config.min_confidence, 0.5);
+        assert_eq!(config.segment_padding, 0.05);
     }
 }

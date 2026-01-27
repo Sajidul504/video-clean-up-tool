@@ -23,8 +23,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const variants = {
       default: "bg-primary text-primary-foreground hover:bg-primary/90",
       destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-      outline: "border border-border bg-transparent hover:bg-zinc-700 hover:text-accent-foreground",
-      ghost: "hover:bg-zinc-700 hover:text-accent-foreground",
+      outline: "border border-border bg-transparent hover:bg-muted hover:text-accent-foreground",
+      ghost: "hover:bg-muted hover:text-accent-foreground",
       link: "text-primary underline-offset-4 hover:underline",
     };
 
