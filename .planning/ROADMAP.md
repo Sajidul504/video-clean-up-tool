@@ -84,9 +84,9 @@ Plans:
 4. Edits in transcript immediately reflect on timeline (bidirectional sync)
 5. User can play edited video in preview mode to see cuts before exporting
 
-**Plans**: 9 plans (4 original + 5 gap closure)
+**Plans**: 12 plans (4 original + 8 gap closure)
 
-**Completed:** 2026-01-27
+**Status:** In gap closure - 3 UAT issues remaining
 
 Plans:
 - [x] 02-01: Implement click-to-seek from transcript to video player
@@ -98,6 +98,9 @@ Plans:
 - [x] 02-05-PLAN.md — Fix tiny timeline segments visualization (minimum 4px width, hover expansion)
 - [x] 02-06-PLAN.md — Relax readyState check and add retry mechanism for video playback
 - [x] 02-07-PLAN.md — Enhance timeline segment hover expansion with larger width and immediate feedback
+- [ ] 02-08-PLAN.md — Fix video playback race condition (playIntentRef, event listener timing)
+- [ ] 02-09-PLAN.md — Fix convertToEffectiveTime for within-segment timestamps
+- [ ] 02-10-PLAN.md — Add inverse segment generation for active content visualization
 
 ### Phase 3: Undo/Redo
 
@@ -175,7 +178,7 @@ Phases execute in numeric order: 0.5 -> 1 -> 2 -> 3 -> 4 -> 5
 |-------|----------------|--------|-----------|
 | 0.5. Whisper Transcription | 3/3 | Complete | 2026-01-27 |
 | 1. Transcript Editor | 3/3 | Complete | 2026-01-27 |
-| 2. Timeline Sync & Preview | 9/9 | Complete | 2026-01-27 |
+| 2. Timeline Sync & Preview | 9/12 | In gap closure | - |
 | 3. Undo/Redo | 0/3 | Not started | - |
 | 4. Project Persistence | 0/5 | Not started | - |
 | 5. Export | 0/4 | Not started | - |
