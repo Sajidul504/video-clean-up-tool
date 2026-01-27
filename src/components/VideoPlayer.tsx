@@ -189,8 +189,10 @@ export function VideoPlayer({
 
     console.log("[VideoPlayer] sync useEffect running:", { isPlaying, videoPaused: video.paused, readyState: video.readyState });
 
-    // Update time
-    if (Math.abs(video.currentTime - originalTime) > 0.1) {
+    // Update time - ONLY when NOT actively playing to avoid disrupting playback
+    // During playback, the video controls its own time
+    if (!isPlaying && Math.abs(video.currentTime - originalTime) > 0.1) {
+      console.log("[VideoPlayer] Syncing video time to originalTime:", originalTime);
       video.currentTime = originalTime;
     }
 
