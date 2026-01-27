@@ -383,7 +383,7 @@ export function VideoPlayer({
         className={cn(
           "absolute bottom-0 left-0 right-0 flex items-center gap-2 p-3",
           "bg-gradient-to-t from-black/90 to-transparent",
-          "transition-opacity duration-200",
+          "transition-opacity duration-200 pointer-events-auto",
           showControls || isPlaying ? "opacity-100" : "opacity-0"
         )}
       >
