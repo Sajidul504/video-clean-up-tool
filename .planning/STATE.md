@@ -19,8 +19,8 @@ Progress: [░░░░░░░░░░] 0%
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 11
-- Average duration: 3min
+- Total plans completed: 12
+- Average duration: 2min
 - Total execution time: 0.5 hours
 
 **By Phase:**
@@ -28,7 +28,7 @@ Progress: [░░░░░░░░░░] 0%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1. Transcript Editor | 3/3 | 15min | 5min |
-| 2. Timeline Sync & Preview | 8/8 | 16min | 2min |
+| 2. Timeline Sync & Preview | 9/9 | 17min | 2min |
 
 **Recent Trend:**
 - Last 5 plans: 02-03 (1min), 02-04 (1min), 02-05 (1min), 02-06 (1min), 02-07 (<1min)

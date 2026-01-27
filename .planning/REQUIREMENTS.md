@@ -26,11 +26,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Timeline Features
 
-- [ ] **TIME-01**: Clicking any word in transcript seeks video to that timestamp
-- [ ] **TIME-02**: Video playback highlights current word in transcript
-- [ ] **TIME-03**: Timeline canvas visualizes cut segments (removed video shown distinctly)
-- [ ] **TIME-04**: Transcript edits reflect on timeline (bidirectional sync)
-- [ ] **TIME-05**: Timeline regenerates deterministically from transcript state
+- [x] **TIME-01**: Clicking any word in transcript seeks video to that timestamp
+- [x] **TIME-02**: Video playback highlights current word in transcript
+- [x] **TIME-03**: Timeline canvas visualizes cut segments (removed video shown distinctly)
+- [x] **TIME-04**: Transcript edits reflect on timeline (bidirectional sync)
+- [x] **TIME-05**: Timeline regenerates deterministically from transcript state
 
 ### Undo/Redo
 
@@ -44,7 +44,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **EXPT-02**: User can select export preset (1080p, 2K, 4K)
 - [ ] **EXPT-03**: Export shows progress indicator with time estimate
 - [ ] **EXPT-04**: Export can be cancelled by user
-- [ ] **EXPT-05**: User can preview edits in video player before export
+- [x] **EXPT-05**: User can preview edits in video player before export
 
 ### Crash Recovery
 
@@ -120,11 +120,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PERS-04 | Phase 4 | Pending |
 | PERS-05 | Phase 4 | Pending |
 | PERS-06 | Phase 4 | Pending |
-| TIME-01 | Phase 2 | Pending |
-| TIME-02 | Phase 2 | Pending |
-| TIME-03 | Phase 2 | Pending |
-| TIME-04 | Phase 2 | Pending |
-| TIME-05 | Phase 2 | Pending |
+| TIME-01 | Phase 2 | Complete |
+| TIME-02 | Phase 2 | Complete |
+| TIME-03 | Phase 2 | Complete |
+| TIME-04 | Phase 2 | Complete |
+| TIME-05 | Phase 2 | Complete |
 | UNDO-01 | Phase 3 | Pending |
 | UNDO-02 | Phase 3 | Pending |
 | UNDO-03 | Phase 3 | Pending |
@@ -132,7 +132,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | EXPT-02 | Phase 5 | Pending |
 | EXPT-03 | Phase 5 | Pending |
 | EXPT-04 | Phase 5 | Pending |
-| EXPT-05 | Phase 2 | Pending |
+| EXPT-05 | Phase 2 | Complete |
 | RECV-01 | Phase 4 | Pending |
 | RECV-02 | Phase 4 | Pending |
 
@@ -143,4 +143,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2025-01-27*
-*Last updated: 2026-01-27 - Phase 1 (TRAN-01 through TRAN-05) complete*
+*Last updated: 2026-01-27 - Phase 2 (TIME-01 through TIME-05, EXPT-05) complete*
