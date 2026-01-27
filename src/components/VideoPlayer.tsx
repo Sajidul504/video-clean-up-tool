@@ -145,6 +145,9 @@ export function VideoPlayer({
       video.currentTime = originalTime;
     }
 
+    // Sync playIntentRef with isPlaying prop
+    playIntentRef.current = isPlaying;
+
     // Update playing state - only play if video has enough data buffered
     if (isPlaying && video.paused) {
       // Check readyState: HAVE_CURRENT_DATA (2) is sufficient for playback
@@ -156,9 +159,11 @@ export function VideoPlayer({
       if (hasEnoughData && hasBufferedData) {
         video.play().catch((err) => {
           console.log("[VideoPlayer] Play failed:", err.name, err.message, "readyState:", video.readyState);
+          // Don't clear playIntentRef - keep intent for retry by event handlers
         });
       } else {
-        console.log("[VideoPlayer] Play skipped - not ready. readyState:", video.readyState, "buffered:", video.buffered.length);
+        console.log("[VideoPlayer] Play deferred - not ready. readyState:", video.readyState, "buffered:", video.buffered.length);
+        // Play will be retried by loadedmetadata/canplay event handlers via playIntentRef
       }
     } else if (!isPlaying && !video.paused) {
       video.pause();
