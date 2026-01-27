@@ -67,15 +67,18 @@ export function VideoPlayer({
   const [bufferedRanges, setBufferedRanges] = useState<{ start: number; end: number }[]>([]);
   const [hasError, setHasError] = useState(false);
   const [showControls, setShowControls] = useState(false);
+  const [videoDuration, setVideoDuration] = useState(0); // Track actual video duration from element
 
   // Calculate effective duration (excluding removed segments)
+  // Use videoDuration as fallback if duration prop is 0
+  const actualDuration = duration > 0 ? duration : videoDuration;
   const effectiveDuration = useMemo(() => {
     let removedDuration = 0;
     for (const seg of removedSegments) {
       removedDuration += seg.end - seg.start;
     }
-    return Math.max(0, duration - removedDuration);
-  }, [duration, removedSegments]);
+    return Math.max(0, actualDuration - removedDuration);
+  }, [actualDuration, removedSegments]);
 
   // Calculate current time in original video (including removed segments)
   const originalTime = useMemo(() => {
@@ -278,6 +281,11 @@ export function VideoPlayer({
 
     const handleLoadedMetadata = () => {
       console.log("[VideoPlayer] loadedmetadata event fired, playIntentRef.current:", playIntentRef.current, "video.paused:", video.paused, "readyState:", video.readyState);
+      // Capture actual video duration from the video element
+      if (video.duration && video.duration > 0) {
+        setVideoDuration(video.duration);
+        console.log("[VideoPlayer] Video duration from element:", video.duration);
+      }
       console.log("[VideoPlayer] calling setIsLoading(false)");
       setIsLoading(false);
       console.log("[VideoPlayer] setIsLoading(false) called, isLoading should now be false");
@@ -313,18 +321,6 @@ export function VideoPlayer({
       }
     };
 
-    // Debug: Add global click listener to see what's being clicked
-    const debugClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      console.log("[VideoPlayer] Global click detected:", {
-        tagName: target.tagName,
-        className: target.className,
-        ariaLabel: target.getAttribute('aria-label'),
-        isButton: target.tagName === 'BUTTON',
-      });
-    };
-    document.addEventListener('click', debugClick, true); // Use capture phase
-
     console.log("[VideoPlayer] Setting up video event listeners");
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
     video.addEventListener("canplaythrough", handleLoad);
@@ -334,8 +330,7 @@ export function VideoPlayer({
     video.addEventListener("progress", handleProgress);
 
     return () => {
-      console.log("[VideoPlayer] Cleaning up video event listeners (component unmounting or deps changed)");
-      document.removeEventListener('click', debugClick, true);
+      console.log("[VideoPlayer] Cleaning up video event listeners (component unmounting or deps changes)");
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
       video.removeEventListener("canplaythrough", handleLoad);
       video.removeEventListener("canplay", handleCanPlay);
@@ -402,10 +397,7 @@ export function VideoPlayer({
       >
         {/* Play/Pause Button */}
         <button
-          onClick={(e) => {
-            console.log("[VideoPlayer] Button clicked! Event:", e);
-            togglePlayPause();
-          }}
+          onClick={togglePlayPause}
           title={isPlaying ? "Pause (Space)" : "Play (Space)"}
           className="flex items-center justify-center w-10 h-10 bg-white text-black rounded-lg hover:bg-white/90 transition-colors pointer-events-auto"
           aria-label={isPlaying ? "Pause" : "Play"}
@@ -429,10 +421,13 @@ export function VideoPlayer({
               style={{ width: `${scrubberPercentage}%`, transform: "translateY(-50%)" }}
             />
           </div>
-          {/* Scrubber thumb */}
+          {/* Scrubber thumb - visible on hover or when playing */}
           <div
-            className="absolute h-3 w-3 bg-primary border-2 border-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity"
-            style={{ left: `${scrubberPercentage}%`, transform: "translate(-50%, -50%)" }}
+            className={cn(
+              "absolute h-3 w-3 bg-primary border-2 border-white rounded-full shadow-lg transition-opacity",
+              showControls || isPlaying ? "opacity-100" : "opacity-0"
+            )}
+            style={{ left: `${scrubberPercentage}%`, transform: "translate(-50%, -50%)", zIndex: 20 }}
           />
           {/* Invisible seek input - only covers the track area */}
           <input
