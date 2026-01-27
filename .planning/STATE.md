@@ -10,28 +10,28 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 1 of 5 (Transcript Editor)
-Plan: 1 of 3 in current phase
+Plan: 2 of 3 in current phase
 Status: In progress
-Last activity: 2026-01-27 — Completed Zustand store with temporal middleware
+Last activity: 2026-01-27 — Completed WordSpan and TranscriptEditor components
 
-Progress: [██░░░░░░░░░] 33%
+Progress: [█████░░░░░░] 67%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 1
-- Average duration: 5min
+- Total plans completed: 2
+- Average duration: 3min
 - Total execution time: 0.1 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 1. Transcript Editor | 1/3 | 5min | 5min |
+| 1. Transcript Editor | 2/3 | 6min | 3min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (5min)
-- Trend: - (insufficient data)
+- Last 5 plans: 01-01 (5min), 01-02 (1min)
+- Trend: Decreasing (faster execution)
 
 *Updated after each plan completion*
 
@@ -48,6 +48,12 @@ Recent decisions affecting current work:
 - Relative import paths for type dependencies (TypeScript @types limitation)
 - Non-destructive deletion architecture: words array never mutated, only Set tracks deletions
 
+**From 01-02 (Word-Level Editor):**
+- Extracted clip ID from word ID using split("-")[0] pattern for grouping
+- Used data attributes (word-id, start-time, end-time) for testing and debugging
+- Conditional hover effects disabled for deleted words for better UX
+- Component pattern: WordSpan (pure presentational) + TranscriptEditor (smart container)
+
 ### Pending Todos
 
 None yet.
@@ -59,5 +65,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-27
-Stopped at: Completed 01-01-PLAN.md (Zustand store with temporal middleware)
+Stopped at: Completed 01-02-PLAN.md (WordSpan and TranscriptEditor components)
 Resume file: None
