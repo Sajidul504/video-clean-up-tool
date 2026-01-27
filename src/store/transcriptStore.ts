@@ -1,0 +1,231 @@
+/**
+ * Zustand store with temporal middleware for transcript editing
+ *
+ * Provides reactive, undo/redo-enabled state management for transcript edits
+ * while maintaining data integrity through non-destructive deletion.
+ */
+
+import { create } from "zustand";
+import { temporal } from "zundo";
+import type {
+  EditMode,
+  Paragraph,
+  TranscriptEditState,
+  TranscriptionWord,
+} from "@types/transcript";
+
+/**
+ * Transcript state interface
+ */
+interface TranscriptState extends TranscriptEditState {}
+
+/**
+ * Transcript actions interface
+ */
+interface TranscriptActions {
+  // Word-level operations
+  deleteWord: (wordId: string) => void;
+  restoreWord: (wordId: string) => void;
+  deleteSelectedWords: () => void;
+  restoreAllWords: () => void;
+
+  // Selection operations
+  toggleWordSelection: (wordId: string) => void;
+  clearSelection: () => void;
+  selectAll: () => void;
+
+  // Mode operations
+  setEditMode: (mode: EditMode) => void;
+
+  // Paragraph operations
+  deleteParagraph: (paragraphId: string) => void;
+  restoreParagraph: (paragraphId: string) => void;
+
+  // Data initialization
+  setTranscript: (words: TranscriptionWord[], paragraphs: Paragraph[]) => void;
+}
+
+/**
+ * Combined store interface
+ */
+type TranscriptStore = TranscriptState & TranscriptActions;
+
+/**
+ * Initial state
+ */
+const initialState: TranscriptState = {
+  words: [],
+  deletedWordIds: new Set<string>(),
+  editMode: "word",
+  selectedWordIds: [],
+  paragraphs: [],
+};
+
+/**
+ * Zustand store with temporal middleware for undo/redo
+ *
+ * Non-destructive deletion: Words are never removed from the words array.
+ * Instead, deletedWordIds Set tracks which words are marked for deletion.
+ */
+export const useTranscriptStore = create<TranscriptStore>()(
+  temporal(
+    (set, get) => ({
+      ...initialState,
+
+      // Word-level operations
+
+      /**
+       * Mark a word as deleted (non-destructive)
+       */
+      deleteWord: (wordId: string) => {
+        set({
+          deletedWordIds: new Set([...get().deletedWordIds, wordId]),
+        });
+      },
+
+      /**
+       * Restore a previously deleted word
+       */
+      restoreWord: (wordId: string) => {
+        const newDeletedIds = new Set(get().deletedWordIds);
+        newDeletedIds.delete(wordId);
+        set({ deletedWordIds: newDeletedIds });
+      },
+
+      /**
+       * Delete all currently selected words
+       */
+      deleteSelectedWords: () => {
+        const { selectedWordIds, deletedWordIds } = get();
+        set({
+          deletedWordIds: new Set([...deletedWordIds, ...selectedWordIds]),
+          selectedWordIds: [], // Clear selection after deletion
+        });
+      },
+
+      /**
+       * Restore all deleted words
+       */
+      restoreAllWords: () => {
+        set({ deletedWordIds: new Set<string>() });
+      },
+
+      // Selection operations
+
+      /**
+       * Toggle word selection state
+       */
+      toggleWordSelection: (wordId: string) => {
+        const { selectedWordIds } = get();
+        const isSelected = selectedWordIds.includes(wordId);
+
+        if (isSelected) {
+          set({
+            selectedWordIds: selectedWordIds.filter((id) => id !== wordId),
+          });
+        } else {
+          set({
+            selectedWordIds: [...selectedWordIds, wordId],
+          });
+        }
+      },
+
+      /**
+       * Clear all selections
+       */
+      clearSelection: () => {
+        set({ selectedWordIds: [] });
+      },
+
+      /**
+       * Select all non-deleted words
+       */
+      selectAll: () => {
+        const { words, deletedWordIds } = get();
+        const activeWordIds = words
+          .filter((word) => !deletedWordIds.has(word.id))
+          .map((word) => word.id);
+        set({ selectedWordIds: activeWordIds });
+      },
+
+      // Mode operations
+
+      /**
+       * Set editing mode (word or paragraph)
+       */
+      setEditMode: (mode: EditMode) => {
+        set({ editMode: mode });
+      },
+
+      // Paragraph operations
+
+      /**
+       * Delete all words in a paragraph
+       */
+      deleteParagraph: (paragraphId: string) => {
+        const { paragraphs, deletedWordIds } = get();
+        const paragraph = paragraphs.find((p) => p.id === paragraphId);
+
+        if (paragraph) {
+          set({
+            deletedWordIds: new Set([
+              ...deletedWordIds,
+              ...paragraph.wordIds,
+            ]),
+          });
+        }
+      },
+
+      /**
+       * Restore all words in a paragraph
+       */
+      restoreParagraph: (paragraphId: string) => {
+        const { paragraphs, deletedWordIds } = get();
+        const paragraph = paragraphs.find((p) => p.id === paragraphId);
+
+        if (paragraph) {
+          const newDeletedIds = new Set(deletedWordIds);
+          paragraph.wordIds.forEach((wordId) => {
+            newDeletedIds.delete(wordId);
+          });
+          set({ deletedWordIds: newDeletedIds });
+        }
+      },
+
+      // Data initialization
+
+      /**
+       * Initialize or replace transcript data
+       */
+      setTranscript: (
+        words: TranscriptionWord[],
+        paragraphs: Paragraph[]
+      ) => {
+        set({
+          words,
+          paragraphs,
+          deletedWordIds: new Set<string>(),
+          selectedWordIds: [],
+        });
+      },
+    }),
+    {
+      // Temporal middleware configuration
+      limit: 50, // Keep last 50 states for undo/redo
+    }
+  )
+);
+
+/**
+ * Access temporal store (undo/redo functionality)
+ *
+ * Usage:
+ * ```tsx
+ * const temporal = useTemporalStore();
+ * temporal.undo(); // Undo last action
+ * temporal.redo(); // Redo last undone action
+ * temporal.pastStates.length; // Number of undoable states
+ * temporal.futureStates.length; // Number of redoable states
+ * ```
+ */
+export const useTemporalStore = () => useTranscriptStore.temporal;
