@@ -5,21 +5,21 @@
 See: .planning/PROJECT.md (updated 2025-01-27)
 
 **Core value:** Text is the source of truth — delete a word from the transcript, and that video segment disappears
-**Current focus:** Phase 3 - Undo/Redo
+**Current focus:** Phase 2 - Timeline Sync & Preview (gap closure)
 
 ## Current Position
 
-Phase: 3 of 5 (Undo/Redo)
-Plan: 0 of 3 in current phase
-Status: Ready to plan
-Last activity: 2026-01-27 — Completed Phase 2 final gap closure (enhanced hover expansion)
+Phase: 2 of 5 (Timeline Sync & Preview)
+Plan: 9 of 12 in current phase
+Status: In progress - executing gap closure plans
+Last activity: 2026-01-27 — Executing Wave 1 gap closure plans
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [██████░░░░] 60%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 12
+- Total plans completed: 13
 - Average duration: 2min
 - Total execution time: 0.5 hours
 
@@ -28,10 +28,10 @@ Progress: [░░░░░░░░░░] 0%
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1. Transcript Editor | 3/3 | 15min | 5min |
-| 2. Timeline Sync & Preview | 9/9 | 17min | 2min |
+| 2. Timeline Sync & Preview | 10/12 | 18min | 2min |
 
 **Recent Trend:**
-- Last 5 plans: 02-03 (1min), 02-04 (1min), 02-05 (1min), 02-06 (1min), 02-07 (<1min)
+- Last 5 plans: 02-05 (1min), 02-06 (1min), 02-07 (<1min), 02-08 (<1min), 02-09 (1min)
 - Trend: Accelerating
 
 *Updated after each plan completion*
@@ -85,6 +85,11 @@ Recent decisions affecting current work:
 - Added brightness-125/saturate-110 filters for additional hover feedback
 - Added subtle vertical scale (scaleY 1.15) for depth perception
 
+**From 02-09 (Within-Segment Timestamp Fix):**
+- Fixed convertToEffectiveTime to compute offsetBeforeThisSegment for proper conversion
+- When timestamp falls within a removed segment, iterate all prior segments to compute correct offset
+- Added development-only console logging for debugging timeline conversions
+
 ### Pending Todos
 
 None yet.
@@ -96,5 +101,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-27
-Stopped at: Completed Phase 2 final gap closure plan 02-07 (enhanced hover expansion)
+Stopped at: Completed Phase 2 gap closure plan 02-09 (within-segment timestamp fix)
 Resume file: None
