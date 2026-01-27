@@ -34,8 +34,8 @@ interface TimelineProps {
 
 // Minimum segment width for visibility (4px is the minimum practical size for interaction)
 const MIN_SEGMENT_WIDTH = 4;
-// Expand tiny segments to 20px on hover for better visibility and interaction
-const HOVER_EXPAND_WIDTH = 20;
+// Expand tiny segments to 48px on hover for obvious visibility (immediate, no animation)
+const HOVER_EXPAND_WIDTH = 48;
 
 export function Timeline({
   duration,
@@ -340,7 +340,10 @@ export function Timeline({
                   <div
                     key={segment.id}
                     className={cn(
-                      "absolute rounded-md border cursor-pointer transition-all shadow-sm",
+                      "absolute rounded-md border cursor-pointer shadow-sm",
+                      // Only animate color changes, not width (immediate hover feedback)
+                      "transition-colors duration-150",
+                      isHovered && "brightness-125 saturate-110", // Additional visual feedback on hover
                       isMultiClip ? "top-20" : "top-14",
                       segment.isActive
                         ? "bg-primary/40 border-primary/70 hover:bg-primary/50"
@@ -350,6 +353,9 @@ export function Timeline({
                       left: `${timeToPosition(segment.startTime)}px`,
                       width: `${displayWidth}px`,
                       minWidth: `${MIN_SEGMENT_WIDTH}px`,
+                      // Subtle vertical expansion on hover for additional feedback
+                      transform: isHovered ? "scaleY(1.15)" : "scaleY(1)",
+                      transformOrigin: "center",
                     }}
                     onMouseEnter={() => setHoveredSegmentId(segment.id)}
                     onMouseLeave={() => setHoveredSegmentId(null)}
