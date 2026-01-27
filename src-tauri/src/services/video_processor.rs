@@ -11,7 +11,7 @@ use crate::models::VideoMetadata;
 use ffmpeg_next as ffmpeg;
 use std::path::Path;
 use std::thread;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 /// Extract metadata from a video file
 ///
@@ -33,9 +33,7 @@ pub fn get_video_metadata(video_path: &str) -> Result<VideoMetadata, String> {
         .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
 
     // Open input video
-    let mut input = ffmpeg::format()
-        .input(video_path)
-        .open()
+    let mut input = ffmpeg::format::input(video_path)
         .map_err(|e| format!("Failed to open video: {}", e))?;
 
     let stream = input.streams()
@@ -43,39 +41,38 @@ pub fn get_video_metadata(video_path: &str) -> Result<VideoMetadata, String> {
         .ok_or("No video stream found")?;
 
     let video_stream_index = stream.index();
-    let context_decoder = ffmpeg::codec::context::Context::new()
-        .decoder(stream.id())
+    let context_decoder = ffmpeg::codec::context::Context::from_parameters(stream.parameters())
         .map_err(|e| format!("Failed to create decoder: {}", e))?;
+
     let decoder = context_decoder
         .decoder()
         .video()
-        .ok_or("Not a video stream")?;
+        .map_err(|e| format!("Failed to get video decoder: {}", e))?;
 
     // Get video time base
     let time_base = decoder.time_base();
-    let duration_ms = stream.duration() as f64 * 1000.0;
-    let duration_sec = duration_ms / 1000.0;
+    let duration_sec = stream.duration() as f64 * f64::from(time_base.numerator()) / f64::from(time_base.denominator());
 
     // Get dimensions
     let width = decoder.width();
     let height = decoder.height();
 
     // Get frame rate
-    let frame_rate = decoder.frame_rate();
-    let fps = frame_rate as f64;
+    let fps = decoder.frame_rate()
+        .map(|fr| f64::from(fr.numerator()) / f64::from(fr.denominator()))
+        .unwrap_or(30.0);
 
     // Get pixel format
-    let format = decoder.format();
+    let _format = decoder.format();
 
     // Get audio stream info
     let audio_stream = input.streams().best(ffmpeg::media::Type::Audio);
     let (audio_codec, sample_rate, audio_channels) = if let Some(audio) = audio_stream {
-        let audio_decoder = ffmpeg::codec::context::Context::new()
-            .decoder(audio.id())
+        let audio_decoder_context = ffmpeg::codec::context::Context::from_parameters(audio.parameters())
             .ok();
-        if let Some(dec) = audio_decoder {
-            if let Some(audio_dec) = dec.decoder().audio() {
-                (Some("aac".to_string()), audio_dec.rate(), audio_dec.channels())
+        if let Some(decoder_ctx) = audio_decoder_context {
+            if let Ok(audio_dec) = decoder_ctx.decoder().audio() {
+                (Some("aac".to_string()), audio_dec.rate(), audio_dec.channels() as u32)
             } else {
                 (Some("unknown".to_string()), 48000, 2)
             }
@@ -102,7 +99,7 @@ pub fn get_video_metadata(video_path: &str) -> Result<VideoMetadata, String> {
         width,
         height,
         fps,
-        codec: format.name(),
+        codec: decoder.id().name().to_string(),
         audio_codec: audio_codec.unwrap_or_else(|| "none".to_string()),
         sample_rate,
         audio_channels,
@@ -122,6 +119,9 @@ pub fn get_video_metadata(video_path: &str) -> Result<VideoMetadata, String> {
 /// # Errors
 /// Returns error if frame extraction fails
 pub fn extract_frame(video_path: &str, timestamp_sec: f64) -> Result<String, String> {
+    use base64::Engine;
+    use image::{ImageBuffer, Rgb, RgbImage};
+
     if !Path::new(video_path).exists() {
         return Err(format!("Video file not found: {}", video_path));
     }
@@ -129,11 +129,7 @@ pub fn extract_frame(video_path: &str, timestamp_sec: f64) -> Result<String, Str
     ffmpeg::init()
         .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
 
-    let mut input = ffmpeg::format()
-        .input(video_path)
-        .start_time(timestamp_sec)
-        .duration(0.1) // Capture a brief moment
-        .open()
+    let mut input = ffmpeg::format::input(video_path)
         .map_err(|e| format!("Failed to open video: {}", e))?;
 
     let stream_index = input.streams()
@@ -141,50 +137,90 @@ pub fn extract_frame(video_path: &str, timestamp_sec: f64) -> Result<String, Str
         .ok_or("No video stream found")?
         .index();
 
-    // Find decoder
-    let input_format = ffmpeg::input::format(input.format())
-        .ok_or("Failed to get input format")?;
-    let video_stream = input_format.stream(stream_index)
-        .ok_or("Failed to get video stream")?;
-    let codec_id = video_stream.codec_id;
-    let decoder = ffmpeg::codec::decoder()
-        .find_by_id(codec_id)
-        .ok_or("Failed to find decoder")?;
+    // Get decoder
+    let context_decoder = ffmpeg::codec::context::Context::from_parameters(
+        input.streams().best(ffmpeg::media::Type::Video).unwrap().parameters()
+    )
+    .map_err(|e| format!("Failed to create decoder context: {}", e))?;
 
-    let mut decoder = decoder
+    let mut decoder = context_decoder
+        .decoder()
         .video()
-        .ok_or("Not a video codec")?;
+        .map_err(|e| format!("Failed to get video decoder: {}", e))?;
 
-    // Extract one frame
-    let mut scaler = ffmpeg::software::scaling::context::Context::new(
-        decoder.width(),
-        decoder.height(),
-        ffmpeg::software::scaling::flags::Flags::BILINEAR,
-    ).ok_or("Failed to create scaler")?;
+    let width = decoder.width();
+    let height = decoder.height();
 
-    let mut rgba = ffmpeg::util::frame::video::Video::empty(decoder.width(), decoder.height());
-    decoder.send(&mut input, &mut rgba)
-        .map_err(|e| format!("Failed to send frame to decoder: {}", e))?;
-    let _ = decoder.receive(&mut input, &mut rgba);
+    // Seek to timestamp
+    let stream = input.streams().nth(stream_index).unwrap();
+    let time_base = stream.time_base();
+    let seek_timestamp = (timestamp_sec * f64::from(time_base.denominator()) / f64::from(time_base.numerator())) as i64;
 
-    // Convert to RGB
-    let mut rgb_frame = ffmpeg::util::frame::video::Video::empty(decoder.width(), decoder.height());
-    scaler.run(&rgba, &mut rgb_frame)
-        .map_err(|e| format!("Scaling failed: {}", e))?;
+    input.seek(seek_timestamp, ..seek_timestamp)
+        .map_err(|e| format!("Failed to seek: {}", e))?;
+
+    // Decode frames until we get one
+    let mut rgb_frame: Option<RgbImage> = None;
+
+    for (stream_index_in_packet, packet) in input.packets() {
+        if stream_index_in_packet.index() != stream_index {
+            continue;
+        }
+
+        decoder.send_packet(&packet)
+            .map_err(|e| format!("Failed to send packet: {}", e))?;
+
+        let mut frame = ffmpeg::frame::Video::empty();
+        if decoder.receive_frame(&mut frame).is_ok() {
+            // Convert to RGB
+            let mut scaler = ffmpeg::software::scaling::context::Context::get(
+                frame.format(),
+                frame.width(),
+                frame.height(),
+                ffmpeg::util::format::pixel::Pixel::RGB24,
+                width,
+                height,
+                ffmpeg::software::scaling::flag::Flags::BILINEAR,
+            )
+            .map_err(|e| format!("Failed to create scaler: {}", e))?;
+
+            let mut rgb = ffmpeg::util::frame::video::Video::empty();
+            scaler.run(&frame, &mut rgb)
+                .map_err(|e| format!("Scaling failed: {}", e))?;
+
+            // Convert to image buffer
+            let data = rgb.data(0);
+            let stride = rgb.stride(0) as usize;
+
+            let mut img: RgbImage = ImageBuffer::new(width, height);
+            for y in 0..height {
+                for x in 0..width {
+                    let offset = y as usize * stride + x as usize * 3;
+                    if offset + 2 < data.len() {
+                        let r = data[offset];
+                        let g = data[offset + 1];
+                        let b = data[offset + 2];
+                        img.put_pixel(x, y, Rgb([r, g, b]));
+                    }
+                }
+            }
+
+            rgb_frame = Some(img);
+            break;
+        }
+    }
+
+    decoder.send_eof().ok();
+
+    let rgb_frame = rgb_frame.ok_or("Failed to decode frame")?;
 
     // Encode as PNG
-    let mut output = Vec::new();
-    let mut encoder = ffmpeg::encoder::png::PngEncoder::new(&mut output);
-    encoder.encode(
-        ffmpeg::software::scaling::flag::Flags::COLOR_RGB,
-        rgb_frame.data(0),
-        rgb_frame.width(),
-        rgb_frame.height(),
-        rgb_frame.stride(0),
-    ).map_err(|e| format!("PNG encoding failed: {}", e))?;
+    let mut png_data = Vec::new();
+    rgb_frame.write_to(&mut std::io::Cursor::new(&mut png_data), image::ImageFormat::Png)
+        .map_err(|e| format!("PNG encoding failed: {}", e))?;
 
     // Return base64 encoded
-    Ok(base64_engine::general_purpose::STANDARD.encode(output))
+    Ok(base64::engine::general_purpose::STANDARD.encode(&png_data))
 }
 
 /// Extract multiple frames from a video at regular intervals

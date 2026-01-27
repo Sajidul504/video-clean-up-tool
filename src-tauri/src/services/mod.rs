@@ -28,6 +28,7 @@ pub use segment_analyzer::{
     calculate_edit_stats, create_speech_segments, generate_segments, EditStatistics,
     SegmentAnalysisConfig, SegmentAnalysisResult, TimelineSegment,
 };
-pub use video_processor::{extract_frame, extract_frames, get_video_metadata, VideoMetadata};
+pub use video_processor::{extract_frame, extract_frames, get_video_metadata};
+pub use crate::models::VideoMetadata;
 pub use video_stitcher::{stitch_videos, StitchConfig};
 pub use waveform::generate_waveform;

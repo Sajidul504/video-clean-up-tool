@@ -90,10 +90,11 @@ pub fn analyze_audio(
     config: &AudioAnalysisConfig,
 ) -> Result<AudioAnalysisResult, String> {
     use ffmpeg_next::{
-        codec, decoder, format::input, rescaler::Rescaler, scaling::flag::Flags,
+        codec, decoder, format::input,
     };
 
-    ffmpeg_next::init()?;
+    ffmpeg_next::init()
+        .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
 
     let path = Path::new(video_path);
     if !path.exists() {
@@ -121,7 +122,7 @@ pub fn analyze_audio(
         .audio()
         .map_err(|e| format!("Failed to create audio decoder: {}", e))?;
 
-    let sample_rate = decoder.sample_rate();
+    let sample_rate = decoder.rate();
     let channels = decoder.channels() as u32;
     let duration = input.duration() as f64 / f64::from(ffmpeg_next::ffi::AV_TIME_BASE);
 
@@ -144,7 +145,7 @@ pub fn analyze_audio(
  */
 fn extract_audio_samples(
     input: &mut ffmpeg_next::format::context::Input,
-    decoder: &mut decoder::Audio,
+    decoder: &mut ffmpeg_next::decoder::Audio,
     stream_index: usize,
 ) -> Result<Vec<f32>, String> {
     let mut samples = Vec::new();
@@ -156,7 +157,7 @@ fn extract_audio_samples(
         }
 
         decoder
-            .send_packet(packet)
+            .send_packet(&packet)
             .map_err(|e| format!("Failed to send packet to decoder: {}", e))?;
 
         // Receive and decode frames
@@ -164,12 +165,13 @@ fn extract_audio_samples(
         while decoder.receive_frame(&mut decoded).is_ok() {
             // Extract samples
             let data = decoded.data(0);
-            let plane_size = decoded.plane_size(0);
+            let num_samples = decoded.samples();
+            let channels = decoded.channels() as usize;
+            let total_samples = num_samples * channels;
 
-            // Convert to f32 samples (simplified - assumes f32 or s16 format)
+            // Convert to f32 samples (assumes f32 format)
             if !data.is_empty() {
-                // This is a simplified version - real implementation would handle different formats
-                let sample_count = plane_size / std::mem::size_of::<f32>();
+                let sample_count = total_samples.min(data.len() / 4);
                 let ptr = data.as_ptr() as *const f32;
 
                 for i in 0..sample_count {
@@ -182,7 +184,7 @@ fn extract_audio_samples(
         }
     }
 
-    decoder.send_eof().ok();
+    let _ = decoder.send_eof();
 
     Ok(samples)
 }
@@ -216,7 +218,7 @@ fn detect_silences(
 
         let current_time = (i * window_size) as f64 / sample_rate as f64;
 
-        if rms < config.amplitude_threshold {
+        if rms < config.amplitude_threshold as f32 {
             // Below threshold - potential silence
             if !in_silence {
                 silence_start = i * window_size;
@@ -239,7 +241,7 @@ fn detect_silences(
                         start: padded_start,
                         end: padded_end,
                         duration: padded_end - padded_start,
-                        confidence: calculate_silence_confidence(rms, config.amplitude_threshold),
+                        confidence: calculate_silence_confidence(rms, config.amplitude_threshold as f32),
                     });
                 }
                 in_silence = false;
@@ -290,7 +292,8 @@ fn calculate_silence_confidence(rms: f32, threshold: f32) -> f64 {
 pub fn get_audio_duration(video_path: &str) -> Result<f64, String> {
     use ffmpeg_next::format::input;
 
-    ffmpeg_next::init()?;
+    ffmpeg_next::init()
+        .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
 
     let input = input(video_path).map_err(|e| format!("Failed to open video: {}", e))?;
 

@@ -86,17 +86,6 @@ pub struct SegmentAnalysisConfig {
 }
 
 impl Default for SegmentAnalysisConfig {
-    fn Default() -> Self {
-        Self {
-            min_silence_duration: 0.5,
-            silence_threshold: 0.02,
-            min_confidence: 0.5,
-            segment_padding: 0.05,
-        }
-    }
-}
-
-impl Default for SegmentAnalysisConfig {
     fn default() -> Self {
         Self {
             min_silence_duration: 0.5,

@@ -7,8 +7,8 @@
  */
 
 use ffmpeg_next as ffmpeg;
-use ffmpeg_next::software::resampling::{context::Context as ResamplingContext, filter::resample::Resample};
 use std::path::Path;
+use tauri::Emitter;
 
 /// Waveform data for visualization
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -34,9 +34,7 @@ pub fn generate_waveform(video_path: &str, samples_per_second: usize) -> Result<
     ffmpeg::init()
         .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
 
-    let mut input = ffmpeg::format()
-        .input(video_path)
-        .open()
+    let mut input = ffmpeg::format::input(video_path)
         .map_err(|e| format!("Failed to open video: {}", e))?;
 
     let audio_stream = input.streams()
@@ -44,71 +42,91 @@ pub fn generate_waveform(video_path: &str, samples_per_second: usize) -> Result<
         .ok_or("No audio stream found")?;
 
     let stream_index = audio_stream.index();
-    let duration = audio_stream.duration() as f64;
+    let time_base = audio_stream.time_base();
+    let duration_sec = audio_stream.duration() as f64 * f64::from(time_base.numerator()) / f64::from(time_base.denominator());
 
-    // Get decoder
-    let context = ffmpeg::codec::context::Context::new()
-        .decoder(stream_index)
+    // Get decoder context
+    let context_decoder = ffmpeg::codec::context::Context::from_parameters(audio_stream.parameters())
         .map_err(|e| format!("Failed to create decoder context: {}", e))?;
-    let decoder = context
+
+    let mut decoder = context_decoder
         .decoder()
         .audio()
-        .ok_or("Failed to get audio decoder")?;
+        .map_err(|e| format!("Failed to create audio decoder: {}", e))?;
 
-    let rate = decoder.rate();
+    let sample_rate = decoder.rate();
     let channels = decoder.channels();
 
-    // Calculate total samples needed
-    let total_samples = (duration * rate as f64) as usize * channels;
-    let target_samples = (duration * samples_per_second as f64) as usize;
-    let samples_per_frame = (total_samples / target_samples).max(1);
+    // Calculate target samples
+    let target_samples = (duration_sec * samples_per_second as f64) as usize;
+    let samples_per_window = ((sample_rate as f64) / samples_per_second as f64) as usize;
+    let samples_per_window = samples_per_window.max(1);
 
-    // Initialize waveform data
     let mut amplitudes = Vec::with_capacity(target_samples);
     let mut current_max = 0.0f32;
-    let mut sample_count = 0;
+    let mut sample_count = 0usize;
+    let mut window_count = 0usize;
 
-    // Process audio in packets
-    for (stream, packet) in input.get_packets() {
+    // Process packets
+    for (stream, packet) in input.packets() {
         if stream.index() != stream_index {
             continue;
         }
 
-        let mut decoder_result = decoder.clone();
+        decoder.send_packet(&packet)
+            .map_err(|e| format!("Failed to send packet to decoder: {}", e))?;
 
-        // Decode packet
-        let _ = decoder_result.decode(&packet);
+        // Receive and decode frames
+        let mut decoded = ffmpeg::frame::Audio::empty();
+        while decoder.receive_frame(&mut decoded).is_ok() {
+            // Get frame info
+            let num_samples = decoded.samples();
+            let channels = decoded.channels() as usize;
 
-        // Try to get frames
-        while let Some(frame) = decoder_result.take() {
-            let data = frame.data();
-            let samples = data.chunks(2).map(|bytes| {
-                let sample = i16::from_le_bytes([bytes[0], bytes[1]]);
-                sample.abs() as f32
-            });
+            // Process samples from the first plane (interleaved audio)
+            let data = decoded.data(0);
+            let total_samples = num_samples * channels;
 
-            // Collect samples for waveform
-            for sample in samples {
-                sample_count += 1;
-                current_max = current_max.max(sample);
+            for i in 0..total_samples {
+                unsafe {
+                    // Assume 32-bit float format (common in FFmpeg)
+                    let ptr = data.as_ptr() as *const f32;
+                    if i < (data.len() / 4) {
+                        let sample = (*ptr.add(i)).abs();
+                        current_max = current_max.max(sample);
+                        sample_count += 1;
 
-                if sample_count % samples_per_frame == 0 {
-                    if current_max > 0.0 {
-                        // Normalize to 0-1 range (approximate)
-                        let normalized = (current_max / 32768.0).min(1.0);
-                        amplitudes.push(normalized);
+                        if sample_count >= samples_per_window {
+                            amplitudes.push(current_max);
+                            current_max = 0.0;
+                            sample_count = 0;
+                            window_count += 1;
+
+                            if window_count >= target_samples {
+                                break;
+                            }
+                        }
                     }
-                    current_max = 0.0;
                 }
             }
         }
 
-        if amplitudes.len() >= target_samples {
+        if window_count >= target_samples {
             break;
         }
     }
 
-    // Normalize amplitudes to 0-1 range
+    // Handle any remaining samples
+    if sample_count > 0 && amplitudes.len() < target_samples {
+        amplitudes.push(current_max);
+    }
+
+    // Pad if we didn't get enough samples
+    while amplitudes.len() < target_samples {
+        amplitudes.push(0.0);
+    }
+
+    // Normalize to 0-1 range
     let max_amp = amplitudes.iter().cloned().fold(0.0_f32, |a, b| a.max(b));
     if max_amp > 0.0 {
         for amp in &mut amplitudes {
@@ -119,7 +137,7 @@ pub fn generate_waveform(video_path: &str, samples_per_second: usize) -> Result<
     Ok(WaveformData {
         amplitudes,
         samples_per_second,
-        duration,
+        duration: duration_sec,
     })
 }
 

@@ -9,14 +9,23 @@ export default {
   setupFilesAfterEnv: ["<rootDir>/tests/setup.ts"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
+    "^@/lib/(.*)$": "<rootDir>/src/lib/$1",
     "^@hooks/(.*)$": "<rootDir>/src/hooks/$1",
+    "^@hooks$": "<rootDir>/src/hooks",
     "^@store/(.*)$": "<rootDir>/src/store/$1",
+    "^@store$": "<rootDir>/src/store",
     "^@types/(.*)$": "<rootDir>/src/types/$1",
+    "^@types$": "<rootDir>/src/types",
     "^@utils/(.*)$": "<rootDir>/src/utils/$1",
+    "^@utils$": "<rootDir>/src/utils",
     "^@models/(.*)$": "<rootDir>/src/models/$1",
+    "^@models$": "<rootDir>/src/models",
     "^@services/(.*)$": "<rootDir>/src/services/$1",
+    "^@services$": "<rootDir>/src/services",
     "^@components/(.*)$": "<rootDir>/src/components/$1",
+    "^@components$": "<rootDir>/src/components",
     "^@styles/(.*)$": "<rootDir>/src/styles/$1",
+    "^@styles$": "<rootDir>/src/styles",
   },
   transform: {
     "^.+\\.tsx?$": [

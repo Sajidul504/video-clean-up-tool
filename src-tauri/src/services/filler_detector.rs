@@ -114,11 +114,19 @@ const FILLER_WORDS: &[(&str, FillerType)] = &[
     ("y'know", FillerType::YouKnow),
     ("I mean", FillerType::IMean),
     ("I'm like", FillerType::Like),
-    ("actually", FillerType::Other("actually".into())),
-    ("basically", FillerType::Other("basically".into())),
-    ("literally", FillerType::Other("literally".into())),
-    ("so", FillerType::Other("so".into())),
+    // Note: "actually", "basically", "literally", "so" are handled dynamically
 ];
+
+/// Additional filler words that need String allocation
+fn get_additional_filler(word: &str) -> Option<FillerType> {
+    match word {
+        "actually" => Some(FillerType::Other("actually".to_string())),
+        "basically" => Some(FillerType::Other("basically".to_string())),
+        "literally" => Some(FillerType::Other("literally".to_string())),
+        "so" => Some(FillerType::Other("so".to_string())),
+        _ => None,
+    }
+}
 
 /// Phonetic approximations for common fillers
 /// Using simplified Soundex-like encoding
@@ -181,7 +189,7 @@ pub fn detect_filler_words(
                     start: word.start,
                     end: word.end,
                     word: filler_type.as_str().to_string(),
-                    confidence: calculate_filler_confidence(&word, filler_type, &word_clean),
+                    confidence: calculate_filler_confidence(&word, &filler_type, &word_clean),
                     filler_type,
                 });
                 continue;
@@ -241,17 +249,15 @@ fn find_direct_match(word: &str) -> Option<FillerType> {
         .iter()
         .find(|(filler, _)| *filler == word)
         .map(|(_, filler_type)| filler_type.clone())
+        .or_else(|| get_additional_filler(word))
 }
 
 /**
  * Find filler type by word string
  */
 fn find_filler_type(word: &str) -> FillerType {
-    FILLER_WORDS
-        .iter()
-        .find(|(filler, _)| *filler == word)
-        .map(|(_, filler_type)| filler_type.clone())
-        .unwrap_or(FillerType::Other(word.to_string()))
+    find_direct_match(word)
+        .unwrap_or_else(|| FillerType::Other(word.to_string()))
 }
 
 /**
@@ -471,7 +477,7 @@ pub fn create_mock_transcription(duration: f64) -> Transcription {
     ];
 
     Transcription {
-        text: "Hello, um, today we're going to, uh, talk about like video editing.",
+        text: "Hello, um, today we're going to, uh, talk about like video editing.".to_string(),
         words,
         language: "en".into(),
     }

@@ -1,7 +1,7 @@
 /**
- * Toast Notification Utility with Automatic Error Logging
+ * Toast Notification Utility with Sonner
  *
- * Provides a consistent interface for showing notifications.
+ * Provides a consistent interface for showing notifications using Sonner.
  * All errors are automatically logged to the backend error log.
  *
  * @example
@@ -10,11 +10,12 @@
  *
  * showSuccess("Settings saved!");
  * showError("Failed to save", "Check your permissions");
- * showToastr({ type: "info", title: "Update available", message: "v2.1.0" });
+ * showInfo("Update available", "v2.1.0");
  * ```
  */
 
-import { useState, useCallback } from "react";
+import React from "react";
+import { toast } from "sonner";
 
 export type ToastrType = "success" | "error" | "info" | "warning";
 
@@ -24,6 +25,8 @@ export interface ToastrOptions {
   message?: string;
   /** Additional context for error logging (when type === "error") */
   context?: string;
+  /** Duration in milliseconds */
+  duration?: number;
 }
 
 /**
@@ -44,7 +47,7 @@ async function logError(_message: string, _context?: string): Promise<void> {
 }
 
 /**
- * Show a toast notification.
+ * Show a toast notification using Sonner.
  *
  * Automatically logs errors to the backend when type === "error".
  */
@@ -53,6 +56,7 @@ export async function showToastr({
   title,
   message,
   context,
+  duration,
 }: ToastrOptions): Promise<void> {
   // Log errors to backend
   if (type === "error") {
@@ -60,9 +64,38 @@ export async function showToastr({
     await logError(fullMessage, context);
   }
 
-  // TODO: Replace with actual toast implementation
-  // Options: react-hot-toast, sonner, etc.
-  console.log(`[${type.toUpperCase()}] ${title}${message ? `: ${message}` : ""}`);
+  // Show toast with Sonner
+  switch (type) {
+    case "success":
+      if (message) {
+        toast.success(title, { description: message, duration });
+      } else {
+        toast.success(title, { duration });
+      }
+      break;
+    case "error":
+      if (message) {
+        toast.error(title, { description: message, duration });
+      } else {
+        toast.error(title, { duration });
+      }
+      break;
+    case "warning":
+      if (message) {
+        toast.warning(title, { description: message, duration });
+      } else {
+        toast.warning(title, { duration });
+      }
+      break;
+    case "info":
+    default:
+      if (message) {
+        toast.info(title, { description: message, duration });
+      } else {
+        toast.info(title, { duration });
+      }
+      break;
+  }
 }
 
 /**
@@ -116,11 +149,11 @@ export function showWarning(title: string, message?: string): void {
  */
 export function useToastr() {
   return {
-    showToastr: useCallback(showToastr, []),
-    showSuccess: useCallback(showSuccess, []),
-    showError: useCallback(showError, []),
-    showInfo: useCallback(showInfo, []),
-    showWarning: useCallback(showWarning, []),
+    showToastr,
+    showSuccess,
+    showError,
+    showInfo,
+    showWarning,
   };
 }
 
@@ -132,8 +165,8 @@ export function useToastr() {
  * function MyComponent() {
  *   const { execute, isLoading, error } = useAsyncOperation({
  *     operation: async () => await saveSettings(),
- *     onError: (error) => showError("Save failed", error.message),
  *     onSuccess: () => showSuccess("Settings saved!"),
+ *     onError: (error) => showError("Save failed", error.message),
  *   });
  *
  *   return <button onClick={() => void execute()} disabled={isLoading}>Save</button>;
@@ -158,11 +191,11 @@ export function useAsyncOperation<T>({
   onSuccess,
   onError,
 }: UseAsyncOperationOptions<T>): AsyncOperationState<T> {
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
-  const [data, setData] = useState<T | null>(null);
+  const [isLoading, setIsLoading] = React.useState(false);
+  const [error, setError] = React.useState<Error | null>(null);
+  const [data, setData] = React.useState<T | null>(null);
 
-  const execute = useCallback(async () => {
+  const execute = React.useCallback(async () => {
     setIsLoading(true);
     setError(null);
 

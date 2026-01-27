@@ -10,8 +10,9 @@
  */
 
 use crate::services::{
-    self, audio_processor, filler_detector, segment_analyzer, video_processor::VideoMetadata,
+    self, audio_processor, filler_detector, segment_analyzer,
 };
+use crate::models::VideoMetadata;
 use serde::{Deserialize, Serialize};
 use std::thread;
 use tauri::{AppHandle, Emitter};
@@ -37,7 +38,7 @@ pub fn extract_frame(video_path: String, timestamp_sec: f64) -> Result<String, S
 
 /// Extract multiple frames asynchronously (emits event when complete)
 #[tauri::command]
-pub fn extract_frames_async(video_path: String, duration: f64, count: usize, app: AppHandle) {
+pub fn extract_frames_async(video_path: String, duration: f64, count: usize, app: AppHandle) -> Result<(), String> {
     services::video_processor::extract_frames_async(video_path, duration, count, app);
     Ok(())
 }
@@ -53,7 +54,7 @@ pub fn generate_waveform(
 
 /// Generate waveform asynchronously (emits event when complete)
 #[tauri::command]
-pub fn generate_waveform_async(video_path: String, samples_per_second: usize, app: AppHandle) {
+pub fn generate_waveform_async(video_path: String, samples_per_second: usize, app: AppHandle) -> Result<(), String> {
     services::waveform::generate_waveform_async(video_path, samples_per_second, app);
     Ok(())
 }
@@ -86,7 +87,7 @@ pub fn get_video_duration(video_path: String) -> Result<f64, String> {
 
 /// Analyze audio for silences (async, emits progress events)
 #[tauri::command]
-pub fn analyze_audio_async(video_path: String, clip_id: String, app: AppHandle) {
+pub fn analyze_audio_async(video_path: String, clip_id: String, app: AppHandle) -> Result<(), String> {
     thread::spawn(move || {
         let config = audio_processor::AudioAnalysisConfig::default();
 
@@ -112,7 +113,7 @@ pub fn analyze_audio_async(video_path: String, clip_id: String, app: AppHandle) 
 
 /// Detect filler words (async, emits completion event)
 #[tauri::command]
-pub fn detect_fillers_async(video_path: String, clip_id: String, app: AppHandle) {
+pub fn detect_fillers_async(video_path: String, clip_id: String, app: AppHandle) -> Result<(), String> {
     thread::spawn(move || {
         let config = filler_detector::FillerDetectionConfig::default();
 
@@ -137,7 +138,7 @@ pub fn detect_fillers_async(video_path: String, clip_id: String, app: AppHandle)
 
 /// Full analysis: combines silence and filler detection
 #[tauri::command]
-pub fn analyze_video_full(video_path: String, clip_id: String, app: AppHandle) {
+pub fn analyze_video_full(video_path: String, clip_id: String, app: AppHandle) -> Result<(), String> {
     let clip_id_clone = clip_id.clone();
 
     thread::spawn(move || {

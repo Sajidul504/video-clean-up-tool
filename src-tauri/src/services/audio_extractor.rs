@@ -6,8 +6,8 @@
  * Extracts audio from video files for ML processing.
  */
 
-use ffmpeg_next as ffmpeg;
 use std::path::Path;
+use std::process::Command;
 
 /// Extract audio from a video file to a WAV file
 ///
@@ -22,43 +22,25 @@ pub fn extract_audio(video_path: &str, output_path: &str) -> Result<(), String> 
         return Err(format!("Video file not found: {}", video_path));
     }
 
-    ffmpeg::init()
-        .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
+    let output = Command::new("ffmpeg")
+        .arg("-i")
+        .arg(video_path)
+        .arg("-vn")  // No video
+        .arg("-acodec")
+        .arg("pcm_s16le")  // 16-bit PCM
+        .arg("-ar")
+        .arg("16000")  // 16kHz sample rate
+        .arg("-ac")
+        .arg("1")  // Mono
+        .arg("-y")  // Overwrite output
+        .arg(output_path)
+        .output()
+        .map_err(|e| format!("Failed to execute FFmpeg: {}", e))?;
 
-    let mut input = ffmpeg::format()
-        .input(video_path)
-        .open()
-        .map_err(|e| format!("Failed to open video: {}", e))?;
-
-    // Find audio stream
-    let audio_stream = input.streams()
-        .best(ffmpeg::media::Type::Audio)
-        .ok_or("No audio stream found in video")?;
-
-    let stream_index = audio_stream.index();
-
-    // Create output format (WAV)
-    let mut output = ffmpeg::format()
-        .output(output_path)
-        .with_stream_maps([":a".to_string()])
-        .open()
-        .map_err(|e| format!("Failed to create output: {}", e))?;
-
-    // Process the audio
-    output
-        .write_header()
-        .map_err(|e| format!("Failed to write header: {}", e))?;
-
-    // Copy packets
-    for (stream, packet) in input.get_packets() {
-        if stream.index() == stream_index {
-            output.write_packet(&packet)
-                .map_err(|e| format!("Failed to write packet: {}", e))?;
-        }
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("FFmpeg audio extraction failed: {}", stderr));
     }
-
-    output.write_trailer()
-        .map_err(|e| format!("Failed to write trailer: {}", e))?;
 
     Ok(())
 }

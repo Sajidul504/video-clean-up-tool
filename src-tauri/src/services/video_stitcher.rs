@@ -9,6 +9,7 @@
 use ffmpeg_next as ffmpeg;
 use std::path::Path;
 use std::process::Command;
+use tauri::Emitter;
 
 /// Configuration for video stitching
 #[derive(Debug, Clone)]
@@ -16,7 +17,7 @@ pub struct StitchConfig {
     /// Output file path
     pub output_path: String,
     /// Target resolution (optional, keeps original if None)
-    pub target_resolution: Option<(u32, u32),
+    pub target_resolution: Option<(u32, u32)>,
     /// Target FPS (optional, keeps original if None)
     pub target_fps: Option<f64>,
     /// Video codec for output
@@ -160,9 +161,7 @@ pub fn stitch_videos_async(
     use std::thread;
 
     thread::spawn(move || {
-        let paths_ref: Vec<&str> = video_paths.iter().map(|s| s.as_str()).collect();
-
-        match stitch_videos(&paths_ref, &config) {
+        match stitch_videos(&video_paths, &config) {
             Ok(()) => {
                 let _ = app.emit("stitch-complete", config.output_path);
             }
@@ -182,9 +181,7 @@ pub fn get_video_duration(video_path: &str) -> Result<f64, String> {
     ffmpeg::init()
         .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
 
-    let input = ffmpeg::format()
-        .input(video_path)
-        .open()
+    let input = ffmpeg::format::input(video_path)
         .map_err(|e| format!("Failed to open video: {}", e))?;
 
     let stream = input.streams()
