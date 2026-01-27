@@ -96,3 +96,42 @@ export interface ModelDownloadProgress {
   /** Total file size in bytes (only available when known) */
   totalBytes?: number;
 }
+
+/**
+ * Transcript editing mode
+ */
+export type EditMode = "word" | "paragraph";
+
+/**
+ * Paragraph grouping words into a logical unit
+ */
+export interface Paragraph {
+  /** Unique identifier */
+  id: string;
+  /** Clip this paragraph belongs to */
+  clipId: string;
+  /** Word IDs in this paragraph (ordered) */
+  wordIds: string[];
+  /** Start time of first word (seconds) */
+  startTime: number;
+  /** End time of last word (seconds) */
+  endTime: number;
+  /** Full text of paragraph */
+  text: string;
+}
+
+/**
+ * Transcript editing state
+ */
+export interface TranscriptEditState {
+  /** All transcribed words across clips */
+  words: TranscriptionWord[];
+  /** Words marked for deletion (non-destructive) */
+  deletedWordIds: Set<string>;
+  /** Current editing mode */
+  editMode: EditMode;
+  /** Currently selected words (for multi-select) */
+  selectedWordIds: string[];
+  /** Derived paragraphs from word grouping */
+  paragraphs: Paragraph[];
+}
