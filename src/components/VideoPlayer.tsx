@@ -458,7 +458,10 @@ export function VideoPlayer({
         </button>
 
         {/* Timeline Scrubber */}
-        <div className="flex-1 h-4 flex items-center cursor-pointer group relative">
+        <div
+          className="flex-1 h-4 flex items-center cursor-pointer group relative"
+          style={{ "--scrubber-pos": `${scrubberPercentage}%` } as React.CSSProperties}
+        >
           {/* Invisible seek input - covers entire scrubber area for dragging */}
           <input
             type="range"
@@ -477,10 +480,10 @@ export function VideoPlayer({
               className="h-full bg-white/40"
               style={{ width: `${bufferedPercentage}%` }}
             />
-            {/* Current position */}
+            {/* Current position - uses CSS var for smooth updates */}
             <div
               className="absolute top-1/2 left-0 h-1 bg-primary transition-all"
-              style={{ width: `${scrubberPercentage}%`, transform: "translateY(-50%)" }}
+              style={{ width: "var(--scrubber-pos)", transform: "translateY(-50%)" }}
             />
           </div>
           {/* Scrubber thumb - visible on hover or when playing, centered vertically */}
@@ -489,7 +492,7 @@ export function VideoPlayer({
               "absolute top-1/2 h-3 w-3 bg-primary border-2 border-white rounded-full shadow-lg transition-opacity pointer-events-none",
               showControls || isPlaying ? "opacity-100" : "opacity-0"
             )}
-            style={{ left: `${scrubberPercentage}%`, transform: "translate(-50%, -50%)" }}
+            style={{ left: "var(--scrubber-pos)", transform: "translate(-50%, -50%)" }}
           />
         </div>
 
