@@ -209,7 +209,7 @@ export function ClipsPanel({
                   key={clip.id}
                   className={cn(
                     "group relative flex items-center gap-2 p-2.5 rounded-md transition-all cursor-pointer",
-                    "hover:bg-zinc-800",
+                    "hover:bg-zinc-700",
                     isActive && "bg-primary/10 border border-primary/30",
                     isDragging && "opacity-50"
                   )}
@@ -246,7 +246,7 @@ export function ClipsPanel({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-zinc-900">
+                      <div className="w-full h-full flex items-center justify-center bg-zinc-800">
                         <Video className="w-4 h-4 text-zinc-700" />
                       </div>
                     )}

@@ -34,6 +34,7 @@ export function createVideoClip(
     order: 0,
     segments: [],
     processingStatus: "pending",
+    transcriptStatus: "none",
   };
 }
 

@@ -19,5 +19,16 @@ export type { ExportProgress } from "./export-progress";
 export type { VideoMetadata } from "./video-metadata";
 export type { WaveformData } from "./waveform-data";
 
+// Transcription types
+export type {
+  TranscriptionWord,
+  Transcription,
+  TranscriptionProgress,
+  TranscriptionError,
+  WhisperModel,
+  ModelInfo,
+  ModelDownloadProgress,
+} from "./transcript";
+
 // Error types
 export type { AppError, createAppError } from "./error";

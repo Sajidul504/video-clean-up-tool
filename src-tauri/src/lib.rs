@@ -35,6 +35,13 @@ pub fn run() {
             commands::analyze_audio_async,
             commands::detect_fillers_async,
             commands::analyze_video_full,
+            commands::transcribe_video_async,
+            commands::get_available_models,
+            commands::get_active_model,
+            commands::set_active_model,
+            commands::is_model_downloaded,
+            commands::delete_model,
+            commands::download_model,
         ])
         .setup(|app| {
             // Background initialization after UI is visible

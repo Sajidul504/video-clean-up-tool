@@ -352,7 +352,7 @@ export function AIToolsPanel({
               </CardHeader>
               <CardContent className="p-3 pt-0">
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-zinc-900 rounded-md p-2">
+                  <div className="bg-zinc-800 rounded-md p-2">
                     <p className="text-[10px] uppercase text-muted-foreground tracking-wider">
                       Original
                     </p>
@@ -360,7 +360,7 @@ export function AIToolsPanel({
                       {formatTime(statistics.original_duration)}
                     </p>
                   </div>
-                  <div className="bg-zinc-900 rounded-md p-2">
+                  <div className="bg-zinc-800 rounded-md p-2">
                     <p className="text-[10px] uppercase text-muted-foreground tracking-wider">
                       After Edit
                     </p>
@@ -440,7 +440,7 @@ export function AIToolsPanel({
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "all"
                         ? "bg-primary text-primary-foreground"
-                        : "bg-zinc-800 text-muted-foreground hover:bg-zinc-700"
+                        : "bg-zinc-700 text-muted-foreground hover:bg-zinc-600"
                     )}
                   >
                     All ({segments.length})
@@ -451,7 +451,7 @@ export function AIToolsPanel({
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "filler"
                         ? "bg-amber-500/20 text-amber-400"
-                        : "bg-zinc-800 text-muted-foreground hover:bg-zinc-700"
+                        : "bg-zinc-700 text-muted-foreground hover:bg-zinc-600"
                     )}
                   >
                     Fillers ({fillerCount})
@@ -462,7 +462,7 @@ export function AIToolsPanel({
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "silence"
                         ? "bg-violet-400/20 text-violet-400"
-                        : "bg-zinc-800 text-muted-foreground hover:bg-zinc-700"
+                        : "bg-zinc-700 text-muted-foreground hover:bg-zinc-600"
                     )}
                   >
                     Silences ({silenceCount})
@@ -477,7 +477,7 @@ export function AIToolsPanel({
                         key={segment.id}
                         className={cn(
                           "flex items-center gap-2 p-2 rounded-md transition-colors cursor-pointer",
-                          "hover:bg-zinc-800",
+                          "hover:bg-zinc-700",
                           segment.isActive
                             ? "border-l-2 border-success"
                             : "border-l-2 border-destructive opacity-70"

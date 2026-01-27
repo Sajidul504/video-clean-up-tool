@@ -24,6 +24,7 @@ export interface TopBarProps {
   rightPanelVisible?: boolean;
   onToggleLeftPanel?: () => void;
   onToggleRightPanel?: () => void;
+  onOpenSettings?: () => void;
 }
 
 export function TopBar({
@@ -36,6 +37,7 @@ export function TopBar({
   rightPanelVisible = true,
   onToggleLeftPanel,
   onToggleRightPanel,
+  onOpenSettings,
 }: TopBarProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedName, setEditedName] = useState(projectName);
@@ -85,7 +87,7 @@ export function TopBar({
               onChange={(e) => setEditedName(e.target.value)}
               onBlur={handleSaveEdit}
               onKeyDown={handleKeyDown}
-              className="bg-zinc-800 border border-border rounded px-2 py-1 text-sm w-full max-w-[200px] focus:outline-none focus:ring-2 focus:ring-ring"
+              className="bg-zinc-700 border border-border rounded px-2 py-1 text-sm w-full max-w-[200px] focus:outline-none focus:ring-2 focus:ring-ring"
               autoFocus
             />
           ) : (
@@ -154,21 +156,29 @@ export function TopBar({
         </Tooltip>
 
         {/* Settings Menu */}
-        <DropdownMenu
-          trigger={
-            <Tooltip content="Settings">
-              <Button variant="ghost" size="icon">
-                <Settings className="w-4 h-4" />
-              </Button>
-            </Tooltip>
-          }
-        >
-          <DropdownMenuItem>Preferences</DropdownMenuItem>
-          <DropdownMenuItem>Keyboard Shortcuts</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem>Toggle Fullscreen</DropdownMenuItem>
-          <DropdownMenuItem>About</DropdownMenuItem>
-        </DropdownMenu>
+        {onOpenSettings ? (
+          <Tooltip content="Settings">
+            <Button variant="ghost" size="icon" onClick={onOpenSettings}>
+              <Settings className="w-4 h-4" />
+            </Button>
+          </Tooltip>
+        ) : (
+          <DropdownMenu
+            trigger={
+              <Tooltip content="Settings">
+                <Button variant="ghost" size="icon">
+                  <Settings className="w-4 h-4" />
+                </Button>
+              </Tooltip>
+            }
+          >
+            <DropdownMenuItem>Preferences</DropdownMenuItem>
+            <DropdownMenuItem>Keyboard Shortcuts</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem>Toggle Fullscreen</DropdownMenuItem>
+            <DropdownMenuItem>About</DropdownMenuItem>
+          </DropdownMenu>
+        )}
       </div>
     </header>
   );

@@ -74,7 +74,7 @@ export function Tooltip({ content, children, side = "top" }: TooltipProps) {
       {isVisible && (
         <div
           className={cn(
-            "fixed z-50 px-2 py-1 text-xs bg-zinc-800 text-zinc-50 rounded shadow-md whitespace-nowrap pointer-events-none",
+            "fixed z-50 px-2 py-1 text-xs bg-zinc-700 text-zinc-50 rounded shadow-md whitespace-nowrap pointer-events-none",
             positionStyles[side]
           )}
           style={{
@@ -86,7 +86,7 @@ export function Tooltip({ content, children, side = "top" }: TooltipProps) {
           {/* Arrow */}
           <div
             className={cn(
-              "absolute w-2 h-2 bg-zinc-800 rotate-45",
+              "absolute w-2 h-2 bg-zinc-700 rotate-45",
               side === "top" && "-bottom-1 left-1/2 -translate-x-1/2",
               side === "bottom" && "-top-1 left-1/2 -translate-x-1/2",
               side === "left" && "-right-1 top-1/2 -translate-y-1/2",

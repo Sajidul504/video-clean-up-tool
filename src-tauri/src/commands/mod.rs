@@ -10,7 +10,7 @@
  */
 
 use crate::services::{
-    self, audio_processor, filler_detector, segment_analyzer,
+    self, audio_processor, filler_detector, model_manager, segment_analyzer, transcription,
 };
 use crate::models::VideoMetadata;
 use serde::{Deserialize, Serialize};
@@ -281,4 +281,61 @@ pub struct StitchRequest {
     pub video_paths: Vec<String>,
     pub output_path: String,
     pub target_resolution: Option<(u32, u32)>,
+}
+
+// ============================================================================
+// TRANSCRIPTION COMMANDS
+// ============================================================================
+
+/// Transcribe video file asynchronously (emits progress events)
+#[tauri::command]
+pub fn transcribe_video_async(
+    video_path: String,
+    clip_id: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    transcription::transcribe_video_async(video_path, clip_id, app)
+}
+
+// ============================================================================
+// MODEL MANAGEMENT COMMANDS
+// ============================================================================
+
+/// Get all available Whisper models with their status
+#[tauri::command]
+pub fn get_available_models() -> Vec<model_manager::ModelInfo> {
+    model_manager::get_available_models()
+}
+
+/// Get the currently active model
+#[tauri::command]
+pub fn get_active_model() -> String {
+    model_manager::get_active_model().model_name().to_string()
+}
+
+/// Set the active model preference
+#[tauri::command]
+pub fn set_active_model(model_name: String) -> Result<(), String> {
+    model_manager::set_active_model(&model_name)
+}
+
+/// Check if a model is downloaded
+#[tauri::command]
+pub fn is_model_downloaded(model_name: String) -> Result<bool, String> {
+    model_manager::is_model_downloaded(&model_name)
+}
+
+/// Delete a downloaded model
+#[tauri::command]
+pub async fn delete_model(model_name: String) -> Result<(), String> {
+    model_manager::delete_model_async(model_name).await
+}
+
+/// Download a Whisper model (async with progress events)
+#[tauri::command]
+pub async fn download_model(
+    model_name: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    model_manager::download_model_async(model_name, app).await
 }

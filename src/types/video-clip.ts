@@ -5,6 +5,7 @@
  */
 
 import type { Segment } from "./segment";
+import type { TranscriptionWord } from "./transcript";
 
 /**
  * Represents a single video clip in the project
@@ -42,4 +43,15 @@ export interface VideoClip {
   processingStatus: "pending" | "processing" | "completed" | "error";
   /** Error message if processing failed */
   errorMessage?: string;
+  /** Transcript data from Whisper speech-to-text */
+  transcript?: {
+    /** Individual words with timestamps */
+    words: TranscriptionWord[];
+    /** Full text transcript */
+    fullText: string;
+  };
+  /** Transcription status */
+  transcriptStatus: "none" | "pending" | "processing" | "completed" | "error";
+  /** Transcription error message */
+  transcriptError?: string;
 }

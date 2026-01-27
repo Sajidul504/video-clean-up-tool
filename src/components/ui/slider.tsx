@@ -19,6 +19,9 @@ export interface SliderProps extends Omit<React.InputHTMLAttributes<HTMLInputEle
 
 const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
   ({ className, value = 0, onChange, min = 0, max = 100, step = 1, ...props }, ref) => {
+    const [isFocused, setIsFocused] = React.useState(false);
+    const [isHovered, setIsHovered] = React.useState(false);
+
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
       const newValue = parseFloat(e.target.value);
       onChange?.(newValue);
@@ -28,13 +31,21 @@ const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
     const percentage = ((value - min) / (max - min)) * 100;
 
     return (
-      <div className={cn("relative w-full h-5 flex items-center", className)}>
-        <div className="absolute w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+      <div
+        className={cn("relative w-full h-6 flex items-center", className)}
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+      >
+        {/* Track background */}
+        <div className="absolute w-full h-1.5 bg-zinc-700 rounded-full overflow-hidden">
+          {/* Fill bar */}
           <div
-            className="h-full bg-primary"
+            className="h-full bg-primary transition-all duration-150 ease-out"
             style={{ width: `${percentage}%` }}
           />
         </div>
+
+        {/* Hidden range input */}
         <input
           ref={ref}
           type="range"
@@ -43,12 +54,22 @@ const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
           step={step}
           value={value}
           onChange={handleChange}
-          className="absolute w-full h-2 opacity-0 cursor-pointer z-10"
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => setIsFocused(false)}
+          className="absolute w-full h-full opacity-0 cursor-pointer z-10"
           {...props}
         />
+
+        {/* Thumb */}
         <div
-          className="absolute w-4 h-4 bg-background border-2 border-primary rounded-full shadow-sm pointer-events-none"
-          style={{ left: `calc(${percentage}% - 8px)` }}
+          className={cn(
+            "absolute top-1/2 -translate-y-1/2 w-5 h-5 bg-primary rounded-full shadow-lg transition-all duration-150 ease-out z-20",
+            // Focus ring
+            isFocused && "ring-2 ring-primary/50 ring-offset-2 ring-offset-background",
+            // Hover scale effect
+            isHovered && "scale-110 shadow-xl"
+          )}
+          style={{ left: `${percentage}%`, transform: "translateX(-50%)", marginTop: "-1px" }}
         />
       </div>
     );

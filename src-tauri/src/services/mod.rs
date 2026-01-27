@@ -13,7 +13,9 @@
 pub mod audio_extractor;
 pub mod audio_processor;
 pub mod filler_detector;
+pub mod model_manager;
 pub mod segment_analyzer;
+pub mod transcription;
 pub mod video_processor;
 pub mod video_stitcher;
 pub mod waveform;
@@ -24,11 +26,18 @@ pub use audio_processor::{
     analyze_audio, AudioAnalysisConfig, AudioAnalysisResult, SilenceDetectionConfig,
 };
 pub use filler_detector::{detect_filler_words, detect_fillers_from_audio, FillerDetectionConfig};
+pub use model_manager::{
+    delete_model, get_available_models, get_active_model, set_active_model,
+    is_model_downloaded, ModelInfo,
+};
 pub use segment_analyzer::{
     calculate_edit_stats, create_speech_segments, generate_segments, EditStatistics,
     SegmentAnalysisConfig, SegmentAnalysisResult, TimelineSegment,
 };
+pub use transcription::{
+    transcribe_audio, transcribe_video_async, TranscribedWord, TranscriptionConfig,
+    TranscriptionResult, TranscriptionProgress, WhisperModel,
+};
 pub use video_processor::{extract_frame, extract_frames, get_video_metadata};
 pub use crate::models::VideoMetadata;
 pub use video_stitcher::{stitch_videos, StitchConfig};
-pub use waveform::generate_waveform;
