@@ -40,6 +40,8 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const playIntentRef = useRef(false);
+  // Track previous videoSrc to detect actual changes (not just initial renders)
+  const prevVideoSrcRef = useRef<string>("");
   // Use refs for frequently-changing props to avoid recreating event handlers
   const currentTimeRef = useRef(currentTime);
   const removedSegmentsRef = useRef(removedSegments);
@@ -156,13 +158,24 @@ export function VideoPlayer({
 
   // Set loading state when video source changes
   useEffect(() => {
-    setIsLoading(true);
-    setHasError(false);
+    // Only set loading state if videoSrc actually changed to a different value
+    // This prevents setting isLoading=true during initial render cycles
+    if (videoSrc && videoSrc !== prevVideoSrcRef.current) {
+      console.log("[VideoPlayer] videoSrc actually changed from", prevVideoSrcRef.current, "to", videoSrc);
+      prevVideoSrcRef.current = videoSrc;
+      setIsLoading(true);
+      setHasError(false);
+    } else if (!videoSrc) {
+      // Reset if videoSrc is cleared
+      prevVideoSrcRef.current = "";
+      setIsLoading(false);
+    }
   }, [videoSrc]);
 
   // Sync video element with props
   useEffect(() => {
     const video = videoRef.current;
+    console.log("[VideoPlayer] sync useEffect running:", { isPlaying, videoPaused: video?.paused, readyState: video?.readyState, hasVideo: !!video });
     if (!video) {
       console.log("[VideoPlayer] sync useEffect: no video ref");
       return;
@@ -252,7 +265,11 @@ export function VideoPlayer({
   // Handle video events
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    console.log("[VideoPlayer] video events useEffect running, video exists:", !!video);
+    if (!video) {
+      console.log("[VideoPlayer] video events useEffect: no video ref yet, skipping listener setup");
+      return;
+    }
 
     const handleLoad = () => {
       // loadedmetadata is handled separately - this is for canplaythrough
@@ -306,7 +323,7 @@ export function VideoPlayer({
     video.addEventListener("progress", handleProgress);
 
     return () => {
-      console.log("[VideoPlayer] Cleaning up video event listeners");
+      console.log("[VideoPlayer] Cleaning up video event listeners (component unmounting or deps changed)");
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
       video.removeEventListener("canplaythrough", handleLoad);
       video.removeEventListener("canplay", handleCanPlay);
@@ -314,7 +331,7 @@ export function VideoPlayer({
       video.removeEventListener("timeupdate", handleTimeUpdate);
       video.removeEventListener("progress", handleProgress);
     };
-  }, []); // Empty deps - listeners only set up once on mount, never torn down
+  }, []); // Empty deps - listeners only set up once on mount
 
   // Calculate buffered percentage
   const bufferedPercentage = useMemo(() => {
