@@ -5,27 +5,27 @@
  */
 
 /**
- * Represents a detected segment (filler word or silence) in a video clip
+ * Represents a detected segment (filler word, silence, or transcript cut) in a video clip
  */
 export interface Segment {
   /** Unique segment identifier */
   id: string;
-  /** Parent clip identifier */
-  clipId: string;
+  /** Parent clip identifier (optional for transcript cuts) */
+  clipId?: string;
   /** Start time in seconds */
   startTime: number;
   /** End time in seconds */
   endTime: number;
-  /** Segment duration in seconds */
-  duration: number;
+  /** Segment duration in seconds (optional, calculated from startTime/endTime) */
+  duration?: number;
   /** Type of segment */
-  type: "filler_word" | "silence";
-  /** Detected filler word text (null for silence) */
+  type: "filler_word" | "silence" | "content" | "transcript_cut";
+  /** Detected filler word text (null for silence, "Deleted" for transcript cuts) */
   content?: string;
-  /** ML confidence score (0-1) */
-  confidence: number;
+  /** ML confidence score (0-1, optional for transcript cuts) */
+  confidence?: number;
   /** Whether segment is included in export (false = grayed out/excluded) */
   isActive: boolean;
   /** Whether user manually toggled this segment */
-  manuallyEdited: boolean;
+  manuallyEdited?: boolean;
 }
