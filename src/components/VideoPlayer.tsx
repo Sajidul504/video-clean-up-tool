@@ -69,6 +69,10 @@ export function VideoPlayer({
   const [showControls, setShowControls] = useState(false);
   const [videoDuration, setVideoDuration] = useState(0); // Track actual video duration from element
 
+  // Sync offset to account for video decoding/rendering lag (adjustable)
+  // Positive = transcript ahead of video, Negative = transcript behind video
+  const SYNC_OFFSET_MS = 150; // Increased from 50ms - typical A/V sync range
+
   // Calculate effective duration (excluding removed segments)
   // Use videoDuration as fallback if duration prop is 0
   const actualDuration = duration > 0 ? duration : videoDuration;
@@ -259,10 +263,10 @@ export function VideoPlayer({
 
     const updateLoop = () => {
       if (videoRef.current && isPlaying) {
-        // Use the video's actual currentTime, but subtract a small buffer
+        // Use the video's actual currentTime, but subtract the sync offset
         // to account for video decoding/rendering lag
         const videoTime = videoRef.current.currentTime;
-        const displayTime = Math.max(0, videoTime - 0.05); // 50ms behind actual
+        const displayTime = Math.max(0, videoTime - (SYNC_OFFSET_MS / 1000));
 
         // Adjust for removed segments
         let removedOffset = 0;
