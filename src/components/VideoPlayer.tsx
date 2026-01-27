@@ -394,7 +394,7 @@ export function VideoPlayer({
             togglePlayPause();
           }}
           title={isPlaying ? "Pause (Space)" : "Play (Space)"}
-          className="flex items-center justify-center w-10 h-10 bg-white text-black rounded-lg hover:bg-white/90 transition-colors"
+          className="flex items-center justify-center w-10 h-10 bg-white text-black rounded-lg hover:bg-white/90 transition-colors pointer-events-auto"
           aria-label={isPlaying ? "Pause" : "Play"}
           type="button"
         >
