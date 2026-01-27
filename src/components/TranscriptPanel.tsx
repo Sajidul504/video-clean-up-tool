@@ -59,13 +59,24 @@ export function TranscriptPanel({
 
   // Organize transcripts by clip
   const clipTranscripts: ClipTranscript[] = useMemo(() => {
-    return clips
+    console.log('[TranscriptPanel] clips:', clips.map(c => ({
+      id: c.id,
+      name: c.name,
+      hasTranscript: !!c.transcript,
+      wordCount: c.transcript?.words?.length || 0,
+    })));
+
+    const filtered = clips
       .filter((clip) => clip.transcript?.words && clip.transcript.words.length > 0)
       .map((clip) => ({
         clip,
         words: clip.transcript?.words || [],
       }))
       .sort((a, b) => a.clip.order - b.clip.order);
+
+    console.log('[TranscriptPanel] clipTranscripts after filter:', filtered.length, 'clips with transcripts');
+
+    return filtered;
   }, [clips]);
 
   // Flatten all words with clip info for search and current word detection
@@ -82,12 +93,16 @@ export function TranscriptPanel({
       }
     }
 
+    console.log('[TranscriptPanel] allWordsWithClipInfo:', result.length, 'words from', clipTranscripts.length, 'clips');
+
     return result;
   }, [clipTranscripts]);
 
   // Derive word highlighting from segments
   const wordsWithHighlighting = useMemo(() => {
     const result = allWordsWithClipInfo.map((word) => ({ ...word }));
+
+    console.log('[TranscriptPanel] allWordsWithClipInfo:', result.length, 'words');
 
     // Mark filler words and silence based on segments
     segments.forEach((segment) => {
@@ -110,11 +125,11 @@ export function TranscriptPanel({
 
   // Filter words by search query
   const filteredWords = useMemo(() => {
-    if (!searchQuery.trim()) return wordsWithHighlighting;
-    const query = searchQuery.toLowerCase();
-    return wordsWithHighlighting.filter((w) =>
-      w.word.toLowerCase().includes(query)
+    const result = !searchQuery.trim() ? wordsWithHighlighting : wordsWithHighlighting.filter((w) =>
+      w.word.toLowerCase().includes(searchQuery.toLowerCase())
     );
+    console.log('[TranscriptPanel] filteredWords:', result.length, 'words');
+    return result;
   }, [wordsWithHighlighting, searchQuery]);
 
   // Group filtered words by clip for display
@@ -127,6 +142,8 @@ export function TranscriptPanel({
       }
       groups.get(word.clipId)!.push(word);
     }
+
+    console.log('[TranscriptPanel] wordsByClip:', groups.size, 'clips, words:', Array.from(groups.values()).map(w => w.length));
 
     return groups;
   }, [filteredWords]);
@@ -271,9 +288,13 @@ export function TranscriptPanel({
               {/* Render transcript grouped by clip */}
               {Array.from(wordsByClip.entries()).map(([clipId, words]) => {
                 const clip = clips.find((c) => c.id === clipId);
-                if (!clip) return null;
+                if (!clip) {
+                  console.warn('[TranscriptPanel] render: clip not found for clipId:', clipId);
+                  return null;
+                }
 
                 const isClipActive = clip.id === activeClipId;
+                console.log('[TranscriptPanel] rendering clip:', clip.name, 'with', words.length, 'words');
 
                 return (
                   <div
@@ -296,11 +317,15 @@ export function TranscriptPanel({
 
                     {/* Words */}
                     <div className="text-sm leading-relaxed">
-                      {words.map((word) => {
+                      {words.map((word, idx) => {
                         const isActive = word.id === activeWordId;
                         const isSelected = word.id === selectedWordId;
                         const isFiller = word.isFiller;
                         const isSilence = word.isSilence;
+
+                        if (idx === 0) {
+                          console.log('[TranscriptPanel] first word in clip:', word);
+                        }
 
                         return (
                           <span
@@ -310,6 +335,8 @@ export function TranscriptPanel({
                               "inline transition-colors cursor-pointer",
                               // Base styles
                               "hover:bg-muted rounded px-0.5",
+                              // DEBUG: Add background to see if words render
+                              "bg-blue-500/20",
                               // Active word (currently playing)
                               isActive && "bg-primary/30 text-primary-foreground",
                               // Selected word (clicked)
@@ -321,7 +348,7 @@ export function TranscriptPanel({
                               // Inactive segments
                               word.isActive === false && "word-muted"
                             )}
-                            title={`${word.word} (${word.startTime.toFixed(2)}s - ${word.endTime.toFixed(2)}s)${
+                            title={`${word.word} (${word.startTime?.toFixed(2) ?? '?'}s - ${word.endTime?.toFixed(2) ?? '?'}s)${
                               word.confidence ? ` - ${Math.round(word.confidence * 100)}% confidence` : ""
                             }`}
                           >

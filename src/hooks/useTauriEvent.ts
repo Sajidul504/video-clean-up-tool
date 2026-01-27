@@ -22,7 +22,7 @@
  * ```
  */
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { listen, UnlistenFn } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -56,43 +56,54 @@ export function useTauriEvent<T = unknown>(
   const [data, setData] = useState<T | null>(defaultValue ?? null);
   const [isListening, setIsListening] = useState(false);
 
-  const startListening = useCallback(() => {
-    let unlisten: UnlistenFn | null = null;
-
-    listen<T>(eventName, (event) => {
-      setData(event.payload);
-      onEvent?.(event.payload);
-    })
-      .then((fn) => {
-        unlisten = fn;
-        setIsListening(true);
-      })
-      .catch((err) => {
-        console.error(`Failed to listen to ${eventName}:`, err);
-      });
-
-    return () => {
-      if (unlisten) {
-        void unlisten();
-      }
-      setIsListening(false);
-    };
-  }, [eventName, onEvent]);
+  // Use ref for onEvent to avoid re-subscribing when callback changes
+  const onEventRef = useRef(onEvent);
+  onEventRef.current = onEvent;
 
   useEffect(() => {
     if (!enabled) return;
 
-    const cleanup = startListening();
-    return () => cleanup?.();
-  }, [enabled, startListening]);
+    let unlisten: UnlistenFn | null = null;
+    let isCancelled = false;
 
-  const toggle = useCallback((enabled: boolean) => {
-    if (enabled && !isListening) {
-      startListening();
-    } else if (!enabled && isListening) {
-      // Cleanup will be handled by useEffect
-    }
-  }, [isListening, startListening]);
+    const listenPromise = listen<T>(eventName, (event) => {
+      if (isCancelled) return;
+      setData(event.payload);
+      onEventRef.current?.(event.payload);
+    });
+
+    listenPromise
+      .then((fn) => {
+        if (isCancelled) {
+          fn(); // Already unmounted, clean up immediately
+          return;
+        }
+        unlisten = fn;
+        setIsListening(true);
+      })
+      .catch((err) => {
+        if (!isCancelled) {
+          console.error(`Failed to listen to ${eventName}:`, err);
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+      if (unlisten) {
+        void unlisten();
+      } else {
+        // If promise hasn't resolved yet, clean up when it does
+        listenPromise.then((fn) => fn()).catch(() => {
+          // Already cleaned up or failed
+        });
+      }
+      setIsListening(false);
+    };
+  }, [eventName, enabled]);
+
+  const toggle = useCallback((newEnabled: boolean) => {
+    setIsListening(newEnabled);
+  }, []);
 
   return { data, isListening, toggle };
 }

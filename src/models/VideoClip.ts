@@ -82,7 +82,7 @@ export function updateClipSegments(clip: VideoClip, segments: Segment[]): VideoC
 export function getRemovedDuration(clip: VideoClip): number {
   return clip.segments
     .filter((s) => !s.isActive)
-    .reduce((sum, s) => sum + s.duration, 0);
+    .reduce((sum, s) => sum + (s.duration ?? (s.endTime - s.startTime)), 0);
 }
 
 /**

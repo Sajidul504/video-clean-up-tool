@@ -110,6 +110,8 @@ export function useTranscription(): UseTranscriptionResult {
 
   // Transcribe a video
   const transcribeVideo = useCallback(async (videoPath: string, newClipId: string) => {
+    console.log('[useTranscription] transcribeVideo called:', { videoPath, clipId: newClipId });
+
     setIsTranscribing(true);
     setProgress(0);
     setStage("Starting...");
@@ -123,7 +125,9 @@ export function useTranscription(): UseTranscriptionResult {
         videoPath,
         clipId: newClipId,
       });
+      console.log('[useTranscription] transcribe_video_async command invoked successfully');
     } catch (err) {
+      console.error('[useTranscription] transcribe_video_async command failed:', err);
       setError(err instanceof Error ? err.message : String(err));
       setIsTranscribing(false);
       setStage("Error");

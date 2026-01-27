@@ -308,7 +308,7 @@ export function VideoPlayer({
       video.removeEventListener("timeupdate", handleTimeUpdate);
       video.removeEventListener("progress", handleProgress);
     };
-  }, [handleTimeUpdate, handleProgress]);
+  }, []); // Empty deps - listeners only set up once on mount, never torn down
 
   // Calculate buffered percentage
   const bufferedPercentage = useMemo(() => {

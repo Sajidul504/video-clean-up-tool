@@ -9,7 +9,8 @@
  */
 
 import { useState, useCallback, useRef } from "react";
-import { Plus, Video, GripVertical, X, Loader2, Film } from "lucide-react";
+import { Plus, Video, GripVertical, X, Loader2, Film, FileText } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { ScrollArea } from "./ui/scroll-area";
@@ -26,6 +27,8 @@ export interface ClipsPanelProps {
   onClipReorder: (clipIds: string[]) => void;
   /** Whether the panel is visible */
   isVisible?: boolean;
+  /** Callback to switch to transcript mode */
+  onSwitchToTranscript?: () => void;
 }
 
 export function ClipsPanel({
@@ -36,43 +39,38 @@ export function ClipsPanel({
   onClipRemove,
   onClipReorder,
   isVisible = true,
+  onSwitchToTranscript,
 }: ClipsPanelProps) {
   const [isImporting, setIsImporting] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const dragOverIdRef = useRef<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Handle file input change
-  const handleFileInputChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = e.target.files;
-      if (!files || files.length === 0) return;
+  // Handle click on import button - use Tauri dialog
+  const handleImportClick = useCallback(async () => {
+    setIsImporting(true);
+    try {
+      const selected = await open({
+        multiple: true,
+        filters: [
+          {
+            name: 'Video',
+            extensions: ['mp4', 'mov', 'avi', 'mkv', 'webm']
+          }
+        ]
+      });
 
-      setIsImporting(true);
-      try {
-        // In Tauri, file input returns the file path
-        for (let i = 0; i < files.length; i++) {
-          const file = files[i];
-          const filePath = (file as any).path || file.name;
+      if (selected) {
+        const files = Array.isArray(selected) ? selected : [selected];
+        for (const filePath of files) {
           await onClipAdd(filePath);
         }
-      } catch (error) {
-        console.error("Failed to import video:", error);
-      } finally {
-        setIsImporting(false);
-        // Reset input
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
-        }
       }
-    },
-    [onClipAdd]
-  );
-
-  // Handle click on import button
-  const handleImportClick = useCallback(() => {
-    fileInputRef.current?.click();
-  }, []);
+    } catch (error) {
+      console.error("Failed to import video:", error);
+    } finally {
+      setIsImporting(false);
+    }
+  }, [onClipAdd]);
 
   // Handle drag start
   const handleDragStart = useCallback((clipId: string) => {
@@ -157,36 +155,40 @@ export function ClipsPanel({
           <Video className="w-4 h-4 text-muted-foreground" />
           Clips
         </h2>
-        <Tooltip content={isImporting ? "Importing..." : "Import video"}>
+        <div className="flex items-center gap-1">
+          {/* Transcript mode toggle */}
           <Button
-            variant="default"
+            variant="ghost"
             size="sm"
-            onClick={handleImportClick}
-            disabled={isImporting}
-            className="h-7 px-2 gap-1.5"
+            onClick={onSwitchToTranscript}
+            className="h-7 px-3 text-xs"
+            title="Switch to Transcript Editor"
           >
-            {isImporting ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span className="text-xs">Importing...</span>
-              </>
-            ) : (
-              <>
-                <Plus className="w-3.5 h-3.5" />
-                <span className="text-xs">Import</span>
-              </>
-            )}
+            <FileText className="w-3 h-3 mr-1" />
+            Transcript
           </Button>
-        </Tooltip>
-        {/* Hidden file input */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="video/*"
-          multiple
-          onChange={handleFileInputChange}
-          className="hidden"
-        />
+          <Tooltip content={isImporting ? "Importing..." : "Import video"}>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={handleImportClick}
+              disabled={isImporting}
+              className="h-7 px-2 gap-1.5"
+            >
+              {isImporting ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span className="text-xs">Importing...</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="text-xs">Import</span>
+                </>
+              )}
+            </Button>
+          </Tooltip>
+        </div>
       </div>
 
       {/* Clip List */}

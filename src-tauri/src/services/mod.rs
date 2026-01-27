@@ -38,7 +38,7 @@ pub use segment_analyzer::{
 pub use settings::{get_settings, set_theme, AppSettings, ThemeMode};
 pub use transcription::{
     transcribe_audio, transcribe_video_async, TranscribedWord, TranscriptionConfig,
-    TranscriptionResult, TranscriptionProgress, WhisperModel,
+    TranscriptionResult, TranscriptionProgress, TranscriptionError, WhisperModel,
 };
 pub use video_processor::{extract_frame, extract_frames, get_video_metadata};
 pub use crate::models::VideoMetadata;

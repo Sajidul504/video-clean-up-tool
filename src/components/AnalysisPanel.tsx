@@ -234,7 +234,7 @@ export function AnalysisPanel({
                   </span>
                 </div>
                 <div className="segment-confidence">
-                  {Math.round(segment.confidence * 100)}%
+                  {segment.confidence !== undefined ? Math.round(segment.confidence * 100) : '--'}%
                 </div>
                 <div className={`segment-toggle ${segment.isActive ? "on" : "off"}`}>
                   {segment.isActive ? "ON" : "OFF"}

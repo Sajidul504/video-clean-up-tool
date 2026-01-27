@@ -512,7 +512,7 @@ export function AIToolsPanel({
                               : "border-destructive/50 text-destructive"
                           )}
                         >
-                          {Math.round(segment.confidence * 100)}%
+                          {segment.confidence !== undefined ? Math.round(segment.confidence * 100) : '--'}%
                         </Badge>
                         {/* Toggle status */}
                         <span
