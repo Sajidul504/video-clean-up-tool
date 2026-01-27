@@ -1,0 +1,47 @@
+[package]
+name = "video-editor-ml"
+version = "0.1.0"
+description = "A desktop Descript alternative for automatic filler word and silence removal from videos"
+authors = ["you"]
+license = ""
+repository = ""
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["devtools"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros", "fs", "process"] }
+
+# Video and audio processing - STATIC LINKING for distribution
+# Bundles FFmpeg libraries into the app binary so users don't need to install FFmpeg
+ffmpeg-next = { version = "7", features = ["static", "build"] }
+symphonia = { version = "0.5", features = ["mp3", "isomp4", "aac"] }
+image = "0.25"
+
+# Utilities
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+# Ultra-low-latency performance profiles
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+
+# Enable static FFmpeg builds for all targets
+[features]
+default = []
