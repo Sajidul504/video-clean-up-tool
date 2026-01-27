@@ -144,15 +144,18 @@ export function VideoPlayer({
 
     // Update playing state - only play if video has enough data buffered
     if (isPlaying && video.paused) {
-      // Check readyState: HAVE_FUTURE_DATA (3) or HAVE_ENOUGH_DATA (4)
+      // Check readyState: HAVE_CURRENT_DATA (2) is sufficient for playback
+      // HAVE_CURRENT_DATA means current frame is loaded, playback can start
       // Also verify buffered data exists before attempting play
       const hasBufferedData = video.buffered.length > 0;
-      const hasEnoughData = video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+      const hasEnoughData = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
 
       if (hasEnoughData && hasBufferedData) {
         video.play().catch((err) => {
-          console.error("Play failed:", err);
+          console.log("[VideoPlayer] Play failed:", err.name, err.message, "readyState:", video.readyState);
         });
+      } else {
+        console.log("[VideoPlayer] Play skipped - not ready. readyState:", video.readyState, "buffered:", video.buffered.length);
       }
     } else if (!isPlaying && !video.paused) {
       video.pause();
@@ -210,8 +213,20 @@ export function VideoPlayer({
       setIsLoading(false);
     };
 
+    // Retry play when video becomes ready - handles the case where
+    // play was attempted before video was ready
+    const handleCanPlay = () => {
+      // Retry play if we're supposed to be playing
+      if (isPlaying && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        video.play().catch((err) => {
+          console.log("[VideoPlayer] Retry play failed:", err.name, err.message);
+        });
+      }
+    };
+
     video.addEventListener("loadedmetadata", handleLoad);
     video.addEventListener("canplaythrough", handleLoad);
+    video.addEventListener("canplay", handleCanPlay);
     video.addEventListener("error", handleError);
     video.addEventListener("timeupdate", handleTimeUpdate);
     video.addEventListener("progress", handleProgress);
@@ -219,11 +234,12 @@ export function VideoPlayer({
     return () => {
       video.removeEventListener("loadedmetadata", handleLoad);
       video.removeEventListener("canplaythrough", handleLoad);
+      video.removeEventListener("canplay", handleCanPlay);
       video.removeEventListener("error", handleError);
       video.removeEventListener("timeupdate", handleTimeUpdate);
       video.removeEventListener("progress", handleProgress);
     };
-  }, [handleTimeUpdate, handleProgress]);
+  }, [handleTimeUpdate, handleProgress, isPlaying]);
 
   // Calculate buffered percentage
   const bufferedPercentage = useMemo(() => {
@@ -251,7 +267,7 @@ export function VideoPlayer({
         ref={videoRef}
         src={videoSrc}
         className="w-full h-full object-contain"
-        preload="metadata"
+        preload="auto"
       />
 
       {/* Loading Spinner */}
