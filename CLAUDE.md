@@ -1,0 +1,129 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Development Commands
+
+```bash
+# Development
+npm run tauri:dev          # Run Tauri in dev mode (frontend + Rust backend with hot reload)
+
+# Building
+npm run build              # Build frontend for production
+npm run tauri:build        # Build full Tauri application for distribution
+
+# Testing
+npm run test               # Run Jest tests once
+npm run test:watch         # Run tests in watch mode
+npm run test:coverage      # Generate coverage report
+
+# Type checking
+npm run lint               # Run TypeScript type checking (tsc --noEmit)
+
+# Rust backend tests
+cd src-tauri && cargo test          # Run Rust unit tests
+cd src-tauri && cargo clippy        # Rust linter
+```
+
+**Running a single test:** Append the test name pattern: `npm test -- --testNamePattern="useTauriCommand"`
+
+## Architecture Overview
+
+This is a **Tauri 2 desktop application** for video editing with ML-powered filler word removal. The architecture follows a strict **ultra-low-latency pattern** designed for sub-100ms window rendering and non-blocking video processing.
+
+### Four-Layer Architecture
+
+1. **Presentation Layer** (`src/`) - React 19 + TypeScript UI with canvas-based timeline rendering
+2. **IPC Bridge** - Tauri commands for secure frontend-to-Rust communication
+3. **Business Logic** (`src-tauri/src/services/`) - Rust services for video/audio processing
+4. **Data Layer** - Local file system, FFmpeg bundled statically
+
+### Critical Performance Pattern
+
+**All Tauri commands must return immediately (< 5ms expected).** Long-running operations spawn background threads and emit progress events:
+
+```rust
+// ✅ CORRECT - Async pattern with events
+#[tauri::command]
+pub fn analyze_video_full(video_path: String, clip_id: String, app: AppHandle) {
+    thread::spawn(move || {
+        // Heavy work here...
+        let _ = app.emit("analysis-complete", result);
+    });
+    Ok(())  // Returns immediately
+}
+```
+
+Frontend uses `useTauriEvent` or `useTauriMutation` hooks to listen for events. Never poll in React.
+
+### Tauri Commands (Rust Backend)
+
+Commands are registered in `src-tauri/src/lib.rs` and defined in `src-tauri/src/commands/mod.rs`:
+
+| Command | Purpose | Pattern |
+|---------|---------|---------|
+| `get_video_metadata` | Extract video info | Sync (fast) |
+| `extract_frame` | Single thumbnail | Sync (fast) |
+| `generate_waveform` | Audio waveform | Sync or async variant |
+| `stitch_videos` | Combine clips | Async + progress events |
+| `analyze_video_full` | Full ML analysis | Async + progress events |
+| `detect_fillers_async` | Filler word detection | Async + completion event |
+| `analyze_audio_async` | Silence detection | Async + completion event |
+
+**Events emitted**: `analysis-progress`, `analysis-complete`, `analysis-error`, `filler-detection-complete`, `export-progress`, `app-ready`
+
+### Frontend Hooks (`src/hooks/`)
+
+- `useTauriCommand<T>` - For fast commands (< 5ms), returns data directly
+- `useTauriMutation<T>` - For mutations (save, delete, update)
+- `useTauriEvent` - Listen to Rust-emitted events
+- `useTauriLoad` - Initial data loading on mount
+- `useAnalysis` - Orchestrates the full analysis workflow
+
+**Never use `useTauriCommand` for operations that take more than ~50ms** - the frontend will freeze.
+
+### Module Path Aliases
+
+Jest and TypeScript use these path aliases (configured in `jest.config.js` and `tsconfig.json`):
+
+```ts
+import { VideoClip } from "@models";        // src/models/
+import { Segment } from "@types";           // src/types/
+import { toastr } from "@utils/toastr";     // src/utils/
+import { useTauriCommand } from "@hooks";   // src/hooks/
+```
+
+## Data Flow
+
+1. User imports video → `import_video` command → validates MP4, extracts metadata
+2. User triggers analysis → `analyze_video_full` spawns thread → emits `analysis-progress` events
+3. ML detection runs (silence + filler words) → emits `analysis-complete` with `TimelineSegment[]`
+4. Timeline renders segments using Canvas for performance (can handle thousands of segments)
+5. User toggles segments → updates `isActive` flag (non-destructive)
+6. Export → `stitch_videos` removes inactive segments, encodes to target resolution
+
+## Key Types
+
+- `Project` - Container for video clips and export settings
+- `VideoClip` - Single video file with metadata and detected segments
+- `Segment` - Detected filler word or silence (grayed out when `isActive: false`)
+- `TimelineState` - Playback position, zoom level, selected segments
+- `ExportSettings` - Resolution (1080p/2K/4K), quality, codec
+
+## Constraints
+
+- MP4 format only (H.264 codec)
+- English language only for filler detection
+- Max 15 minutes per video, 1 hour total project
+- macOS M1+ and Windows 10/11 only
+
+## Dependencies
+
+**Frontend**: React 19.2, Tauri API 2.9, Vite 7.3
+**Backend**: Tauri 2, FFmpeg (statically linked via `ffmpeg-next`), Tokio async runtime
+**ML**: Pre-trained models (bundled, no external calls)
+
+## Phase Status
+
+**Phase 1 complete**: Project structure, Tauri shell, type definitions, ultra-low-latency hooks
+**Next phase**: Phase 2 - Video Processing & Playback Engine
