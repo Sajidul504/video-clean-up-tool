@@ -169,29 +169,29 @@ export function Timeline({
   const isEmpty = duration === 0;
 
   return (
-    <div className="flex flex-col bg-zinc-900 border-t border-zinc-700">
+    <div className="flex flex-col bg-muted border-t border-border">
       {/* Timeline Header */}
-      <div className="h-10 px-4 flex items-center justify-between shrink-0 bg-zinc-800 border-b border-zinc-700">
+      <div className="h-10 px-4 flex items-center justify-between shrink-0 bg-card border-b border-border">
         <div className="flex items-center gap-2">
-          <Ruler className="w-4 h-4 text-blue-400" />
-          <span className="text-sm font-semibold text-white">Timeline</span>
+          <Ruler className="w-4 h-4 text-primary" />
+          <span className="text-sm font-semibold text-foreground">Timeline</span>
           {isMultiClip && (
-            <Badge variant="outline" className="text-xs border-blue-500 text-blue-400">
+            <Badge variant="outline" className="text-xs border-primary text-primary">
               {clipBoundaries.length} clips
             </Badge>
           )}
         </div>
         <div className="flex items-center gap-2">
           <Tooltip content="Zoom out (Ctrl + Scroll down)">
-            <Button variant="ghost" size="icon" onClick={handleZoomOut} className="h-7 w-7 text-zinc-400 hover:text-white hover:bg-zinc-700">
+            <Button variant="ghost" size="icon" onClick={handleZoomOut} className="h-7 w-7">
               <ZoomOut className="w-4 h-4" />
             </Button>
           </Tooltip>
-          <Badge variant="secondary" className="text-xs tabular-nums min-w-[4.5rem] justify-center bg-zinc-700 text-zinc-300 border-zinc-600">
+          <Badge variant="secondary" className="text-xs tabular-nums min-w-[4.5rem] justify-center">
             {Math.round(zoom)} px/s
           </Badge>
           <Tooltip content="Zoom in (Ctrl + Scroll up)">
-            <Button variant="ghost" size="icon" onClick={handleZoomIn} className="h-7 w-7 text-zinc-400 hover:text-white hover:bg-zinc-700">
+            <Button variant="ghost" size="icon" onClick={handleZoomIn} className="h-7 w-7">
               <ZoomIn className="w-4 h-4" />
             </Button>
           </Tooltip>
@@ -199,7 +199,7 @@ export function Timeline({
       </div>
 
       {/* Timeline Track Area */}
-      <div className="flex-1 overflow-hidden bg-zinc-900/50">
+      <div className="flex-1 overflow-hidden bg-background/50">
         <ScrollArea>
           <div
             ref={containerRef}
@@ -207,7 +207,7 @@ export function Timeline({
             onWheel={handleWheel}
           >
             <div
-              className="relative min-h-full bg-zinc-950/50"
+              className="relative min-h-full bg-muted/50"
               style={{ width: `${Math.max(width, containerRef.current?.offsetWidth || 800)}px`, minHeight: 120 }}
               onMouseDown={(e) => {
                 setIsDragging(true);
@@ -225,7 +225,7 @@ export function Timeline({
             >
               {/* Empty state */}
               {isEmpty && (
-                <div className="absolute inset-0 flex items-center justify-center text-zinc-600">
+                <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
                   <div className="flex flex-col items-center gap-2">
                     <Ruler className="w-8 h-8 opacity-30" />
                     <span className="text-sm">No video loaded</span>
@@ -235,15 +235,15 @@ export function Timeline({
 
               {/* Clip labels (multi-clip mode) */}
               {isMultiClip && !isEmpty && (
-                <div className="absolute top-0 left-0 right-0 h-6 flex bg-zinc-800 border-b border-zinc-700">
+                <div className="absolute top-0 left-0 right-0 h-6 flex bg-card border-b border-border">
                   {clipBoundaries.map((boundary) => (
                     <div
                       key={boundary.clipId}
                       className={cn(
-                        "absolute top-0 bottom-0 px-2 flex items-center gap-1.5 text-[11px] font-medium border-r border-zinc-600 overflow-hidden transition-colors",
+                        "absolute top-0 bottom-0 px-2 flex items-center gap-1.5 text-[11px] font-medium border-r border-border overflow-hidden transition-colors",
                         activeClipId === boundary.clipId
-                          ? "bg-blue-600/30 text-blue-300"
-                          : "bg-zinc-700/70 text-zinc-400 hover:bg-zinc-600/70"
+                          ? "bg-primary/30 text-primary"
+                          : "bg-muted/70 text-muted-foreground hover:bg-muted/60"
                       )}
                       style={{
                         left: `${timeToPosition(boundary.projectTime)}px`,
@@ -264,7 +264,7 @@ export function Timeline({
                 isMultiClip ? "top-6" : "top-0"
               )}>
                 {/* Track background */}
-                <div className="absolute inset-y-0 bg-zinc-800/30 border-y border-zinc-700/50"></div>
+                <div className="absolute inset-y-0 bg-muted/30 border-y border-border/50"></div>
 
                 {/* Time markers */}
                 {Array.from({ length: Math.ceil(duration) + 1 }).map((_, i) => (
@@ -274,13 +274,13 @@ export function Timeline({
                     style={{ left: `${i * zoom}px` }}
                   >
                     <span className={cn(
-                      "absolute text-[10px] font-mono text-zinc-500 tabular-ns",
+                      "absolute text-[10px] font-mono text-muted-foreground tabular-ns",
                       isMultiClip ? "-top-5" : "-top-4"
                     )}>
                       {formatTime(i)}
                     </span>
                     <div className={cn(
-                      "w-px bg-zinc-600",
+                      "w-px bg-border",
                       isMultiClip ? "h-2 mt-5" : "h-3 mt-0"
                     )} />
                   </div>
@@ -291,10 +291,10 @@ export function Timeline({
               {isMultiClip && clipBoundaries.slice(1).map((boundary) => (
                 <div
                   key={`divider-${boundary.clipId}`}
-                  className="absolute top-0 bottom-0 w-px bg-blue-500/50 z-10"
+                  className="absolute top-0 bottom-0 w-px bg-primary/50 z-10"
                   style={{ left: `${timeToPosition(boundary.projectTime)}px` }}
                 >
-                  <div className="absolute top-0 left-0 w-3 h-3 -translate-x-1/2 rotate-45 bg-blue-500/80 border border-blue-400"></div>
+                  <div className="absolute top-0 left-0 w-3 h-3 -translate-x-1/2 rotate-45 bg-primary/80 border border-primary"></div>
                 </div>
               ))}
 
@@ -302,7 +302,7 @@ export function Timeline({
               {waveform && !isEmpty && (
                 <svg
                   className={cn(
-                    "absolute left-0 text-blue-400/40 pointer-events-none",
+                    "absolute left-0 text-primary/40 pointer-events-none",
                     isMultiClip ? "top-10" : "top-4"
                   )}
                   width={width}
@@ -325,8 +325,8 @@ export function Timeline({
                     "absolute rounded-md border cursor-pointer transition-all shadow-sm",
                     isMultiClip ? "top-20" : "top-14",
                     segment.isActive
-                      ? "bg-blue-500/40 border-blue-400/70 hover:bg-blue-500/50"
-                      : "bg-red-500/30 border-red-400/60 hover:bg-red-500/40"
+                      ? "bg-primary/40 border-primary/70 hover:bg-primary/50"
+                      : "bg-destructive/30 border-destructive/60 hover:bg-destructive/40"
                   )}
                   style={{
                     left: `${timeToPosition(segment.startTime)}px`,
@@ -367,9 +367,9 @@ export function Timeline({
                 className="absolute top-0 bottom-0 w-0.5 pointer-events-none z-20"
                 style={{ left: `${playheadPosition}px` }}
               >
-                <div className="w-full h-full bg-red-500 shadow-lg shadow-red-500/50"></div>
+                <div className="w-full h-full bg-destructive shadow-lg shadow-destructive/50"></div>
                 <div
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[8px] border-l-transparent border-r-transparent border-t-red-500"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[8px] border-l-transparent border-r-transparent border-t-destructive"
                 ></div>
               </div>
             </div>
@@ -378,21 +378,21 @@ export function Timeline({
       </div>
 
       {/* Segment Summary Bar */}
-      <div className="h-9 px-4 flex items-center justify-between shrink-0 bg-zinc-800 border-t border-zinc-700">
+      <div className="h-9 px-4 flex items-center justify-between shrink-0 bg-card border-t border-border">
         <div className="flex items-center gap-3 text-xs">
-          <span className="text-zinc-400">Segments: <span className="text-white font-medium">{segments.length}</span></span>
-          <span className="text-zinc-600">•</span>
-          <span className="text-zinc-400">Active: <span className="text-green-400 font-medium">{activeCount}</span></span>
-          <span className="text-zinc-600">•</span>
-          <span className="text-zinc-400">Removed: <span className="text-red-400 font-medium">{inactiveCount}</span></span>
+          <span className="text-muted-foreground">Segments: <span className="text-foreground font-medium">{segments.length}</span></span>
+          <span className="text-muted-foreground">•</span>
+          <span className="text-muted-foreground">Active: <span className="text-success font-medium">{activeCount}</span></span>
+          <span className="text-muted-foreground">•</span>
+          <span className="text-muted-foreground">Removed: <span className="text-destructive font-medium">{inactiveCount}</span></span>
           {isMultiClip && (
             <>
-              <span className="text-zinc-600">•</span>
-              <span className="text-zinc-400">Total: <span className="text-white font-medium">{formatTime(duration)}</span></span>
+              <span className="text-muted-foreground">•</span>
+              <span className="text-muted-foreground">Total: <span className="text-foreground font-medium">{formatTime(duration)}</span></span>
             </>
           )}
         </div>
-        <div className="text-xs text-zinc-400 tabular-nums font-medium bg-zinc-800 px-2 py-0.5 rounded">
+        <div className="text-xs text-muted-foreground tabular-nums font-medium bg-muted px-2 py-0.5 rounded">
           {formatTime(currentTime)} / {formatTime(duration)}
         </div>
       </div>

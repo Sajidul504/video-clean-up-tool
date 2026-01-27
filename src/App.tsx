@@ -386,9 +386,9 @@ function App() {
             />
           ) : (
             <div className="flex flex-col items-center justify-center h-full text-center p-8">
-              <Video className="w-16 h-16 text-zinc-700 mb-4" />
-              <h2 className="text-lg font-medium text-zinc-300 mb-2">No clip selected</h2>
-              <p className="text-sm text-zinc-500 mb-6">
+              <Video className="w-16 h-16 text-zinc-400 mb-4" />
+              <h2 className="text-lg font-medium text-white mb-2">No clip selected</h2>
+              <p className="text-sm text-zinc-400 mb-6">
                 Import a video to get started with automatic transcription
               </p>
               <button

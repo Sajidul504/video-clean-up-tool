@@ -87,7 +87,7 @@ export function TopBar({
               onChange={(e) => setEditedName(e.target.value)}
               onBlur={handleSaveEdit}
               onKeyDown={handleKeyDown}
-              className="bg-zinc-700 border border-border rounded px-2 py-1 text-sm w-full max-w-[200px] focus:outline-none focus:ring-2 focus:ring-ring"
+              className="bg-muted border border-border rounded px-2 py-1 text-sm w-full max-w-[200px] focus:outline-none focus:ring-2 focus:ring-ring text-foreground"
               autoFocus
             />
           ) : (

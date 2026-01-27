@@ -18,16 +18,21 @@
         "resizable": true,
         "fullscreen": false,
         "minWidth": 1200,
-        "minHeight": 700
+        "minHeight": 700,
+        "devtools": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": null,
+      "capabilities": ["default"]
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
     "icon": []
+  },
+  "plugins": {
+    "dialog": null
   }
 }

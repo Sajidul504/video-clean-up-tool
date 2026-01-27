@@ -8,12 +8,14 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { X, Download, Trash2, Check, AlertCircle, Loader2 } from "lucide-react";
+import { confirm, message } from "@tauri-apps/plugin-dialog";
+import { X, Download, Trash2, Check, AlertCircle, Loader2, Sun, Moon, Monitor } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { ScrollArea } from "./ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { useTauriEvent } from "@hooks/useTauriEvent";
+import { useTheme } from "@hooks/useTheme";
 import type { ModelInfo, ModelDownloadProgress } from "../types/transcript";
 
 interface SettingsDialogProps {
@@ -45,11 +47,15 @@ function formatBytes(bytes: number): string {
 }
 
 export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
+  const { theme, setTheme } = useTheme();
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [activeModel, setActiveModel] = useState<string>("small");
   const [isLoading, setIsLoading] = useState(true);
   const [downloadingModel, setDownloadingModel] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<number>(0);
+  const [downloadedBytes, setDownloadedBytes] = useState<number>(0);
+  const [totalBytes, setTotalBytes] = useState<number>(0);
+  const [downloadStage, setDownloadStage] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -65,6 +71,9 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
     onEvent: (data) => {
       if (downloadingModel === data.model) {
         setDownloadProgress(data.progress);
+        setDownloadedBytes(data.downloadedBytes ?? 0);
+        setTotalBytes(data.totalBytes ?? 0);
+        setDownloadStage(data.stage);
       }
     },
   });
@@ -75,6 +84,9 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
       if (downloadingModel === data.model) {
         setDownloadingModel(null);
         setDownloadProgress(0);
+        setDownloadedBytes(0);
+        setTotalBytes(0);
+        setDownloadStage("");
         setSuccessMessage(`Model "${data.model}" downloaded successfully`);
         loadModels();
       }
@@ -87,6 +99,9 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
       if (downloadingModel === data.model) {
         setDownloadingModel(null);
         setDownloadProgress(0);
+        setDownloadedBytes(0);
+        setTotalBytes(0);
+        setDownloadStage("");
         setError(data.error);
       }
     },
@@ -126,6 +141,9 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
     setSuccessMessage(null);
     setDownloadingModel(modelName);
     setDownloadProgress(0);
+    setDownloadedBytes(0);
+    setTotalBytes(0);
+    setDownloadStage("starting");
     try {
       await invoke("download_model", {
         modelName,
@@ -133,25 +151,38 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
       });
     } catch (err) {
       setDownloadingModel(null);
+      setDownloadedBytes(0);
+      setTotalBytes(0);
+      setDownloadStage("");
       setError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
   const handleDeleteModel = useCallback(async (modelName: string) => {
-    if (!confirm(`Are you sure you want to delete the "${modelName}" model? This will free up disk space but you'll need to download it again.`)) {
+    console.log('[SettingsDialog] Delete model clicked:', modelName);
+    const confirmed = await confirm(
+      `Are you sure you want to delete the "${modelName}" model? This will free up disk space but you'll need to download it again.`,
+      { title: 'Delete Model', kind: 'warning' }
+    );
+    if (!confirmed) {
+      console.log('[SettingsDialog] Delete cancelled by user');
       return;
     }
+    console.log('[SettingsDialog] Deleting model...');
 
     setError(null);
     setSuccessMessage(null);
     try {
+      console.log('[SettingsDialog] Invoking delete_model for:', modelName);
       await invoke("delete_model", { modelName });
+      console.log('[SettingsDialog] Delete successful');
       setSuccessMessage(`Model "${modelName}" deleted`);
       loadModels();
     } catch (err) {
+      console.error('[SettingsDialog] Delete failed:', err);
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [loadModels]);
+  }, []);
 
   // Calculate total size of downloaded models
   const totalSize = useMemo(() => {
@@ -164,13 +195,13 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-md bg-card border border-border rounded-lg shadow-lg">
+      <div className="w-full max-w-md bg-background border border-border rounded-lg shadow-lg">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border">
           <div>
-            <h2 className="text-lg font-semibold">Settings</h2>
+            <h2 className="text-lg font-semibold text-foreground">Settings</h2>
             <p className="text-sm text-muted-foreground">
-              Whisper transcription models
+              Appearance and transcription models
             </p>
           </div>
           <Button
@@ -186,6 +217,47 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
         {/* Content */}
         <ScrollArea className="max-h-[60vh]">
           <div className="p-6 space-y-6">
+            {/* Appearance - Theme Selector */}
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <h3 className="text-sm font-medium text-foreground">Appearance</h3>
+                <p className="text-xs text-muted-foreground">
+                  Customize how the app looks
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                {[
+                  { value: "light" as const, label: "Light", icon: Sun },
+                  { value: "dark" as const, label: "Dark", icon: Moon },
+                  { value: "system" as const, label: "System", icon: Monitor },
+                ].map((option) => (
+                  <label
+                    key={option.value}
+                    className={cn(
+                      "flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition-colors",
+                      theme === option.value
+                        ? "border-primary bg-primary/5"
+                        : "border-border hover:bg-muted/50"
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="theme"
+                      value={option.value}
+                      checked={theme === option.value}
+                      onChange={() => setTheme(option.value)}
+                      className="w-4 h-4 text-primary"
+                    />
+                    <option.icon className="w-4 h-4 text-foreground" />
+                    <span className="text-foreground">{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="h-px bg-border" />
+
             {/* Error message */}
             {error && (
               <div className="flex items-start gap-3 p-3 bg-destructive/10 border border-destructive/20 rounded-md">
@@ -206,7 +278,7 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
             {totalSize > 0 && (
               <div className="flex items-center justify-between text-sm">
                 <span className="text-muted-foreground">Total storage used:</span>
-                <span className="font-medium">{formatBytes(totalSize)}</span>
+                <span className="font-medium text-foreground">{formatBytes(totalSize)}</span>
               </div>
             )}
 
@@ -239,12 +311,12 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
                             name="model"
                             checked={isActive}
                             onChange={() => handleSetActiveModel(model.name)}
-                            className="w-4 h-4"
+                            className="w-4 h-4 text-primary"
                             disabled={isDownloading}
                           />
                           <label
-                            htmlFor={`model-${model.name}`}
-                            className="font-medium cursor-pointer"
+                            onClick={() => !isDownloading && handleSetActiveModel(model.name)}
+                            className="font-medium cursor-pointer text-foreground"
                           >
                             {model.displayName}
                           </label>
@@ -258,8 +330,21 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
                         {isDownloading && (
                           <div className="mt-2">
                             <div className="flex items-center justify-between text-xs mb-1">
-                              <span className="text-muted-foreground">Downloading...</span>
-                              <span>{downloadProgress}%</span>
+                              <span className="text-muted-foreground">
+                                {downloadStage === "verifying"
+                                  ? "Verifying..."
+                                  : downloadStage === "starting"
+                                    ? "Starting..."
+                                    : "Downloading..."}
+                              </span>
+                              <span className="text-foreground">
+                                {downloadProgress}%
+                                {totalBytes > 0 && downloadedBytes > 0 && (
+                                  <span className="text-muted-foreground ml-1">
+                                    ({formatBytes(downloadedBytes)} / {formatBytes(totalBytes)})
+                                  </span>
+                                )}
+                              </span>
                             </div>
                             <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
                               <div
@@ -271,7 +356,7 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 ml-4">
+                      <div className="flex items-center gap-2 ml-4 shrink-0 relative z-10">
                         {model.isDownloaded ? (
                           <Button
                             variant="ghost"
@@ -311,8 +396,8 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
 
             {/* Info section */}
             <div className="text-xs text-muted-foreground space-y-1">
-              <p>Models are downloaded from HuggingFace and stored locally on your computer.</p>
-              <p>The active model will be used for all future transcriptions.</p>
+              <p className="text-foreground">Models are downloaded from HuggingFace and stored locally on your computer.</p>
+              <p className="text-foreground">The active model will be used for all future transcriptions.</p>
             </div>
           </div>
         </ScrollArea>

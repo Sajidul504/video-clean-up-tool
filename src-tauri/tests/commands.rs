@@ -170,6 +170,8 @@ fn test_model_download_progress_bounds() {
         model: "small".to_string(),
         progress: 0,
         stage: DownloadStage::Starting,
+        downloaded_bytes: None,
+        total_bytes: None,
     };
     assert!(progress.progress <= 100);
 
@@ -177,6 +179,8 @@ fn test_model_download_progress_bounds() {
         model: "small".to_string(),
         progress: 100,
         stage: DownloadStage::Complete,
+        downloaded_bytes: Some(244 * 1024 * 1024),
+        total_bytes: Some(244 * 1024 * 1024),
     };
     assert!(progress.progress <= 100);
 }

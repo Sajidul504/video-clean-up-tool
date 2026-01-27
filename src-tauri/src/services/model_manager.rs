@@ -22,12 +22,16 @@ pub struct ModelInfo {
     /// Model name
     pub name: String,
     /// Display name with size
+    #[serde(rename = "displayName")]
     pub display_name: String,
     /// Model size in bytes
+    #[serde(rename = "sizeBytes")]
     pub size_bytes: u64,
     /// Whether the model is downloaded
+    #[serde(rename = "isDownloaded")]
     pub is_downloaded: bool,
     /// Whether this is the active model
+    #[serde(rename = "isActive")]
     pub is_active: bool,
 }
 
@@ -138,46 +142,93 @@ pub async fn download_model_async(
     model_name: String,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
+    println!("[MODEL DOWNLOAD] Starting download for model: {}", model_name);
+
     let model = WhisperModel::from_str(&model_name)
         .ok_or_else(|| format!("Invalid model name: {}", model_name))?;
 
     let model_path = get_model_path(model)?;
+    let expected_size = model.size_bytes();
+    println!("[MODEL DOWNLOAD] Model path: {:?}", model_path);
+    println!("[MODEL DOWNLOAD] Expected size: {} bytes", expected_size);
 
     // Check if already downloaded
     if model_path.exists() {
+        println!("[MODEL DOWNLOAD] Model already exists at path");
         return Err("Model already downloaded".to_string());
     }
 
     // Ensure models directory exists
     let models_dir = get_models_dir()?;
+    println!("[MODEL DOWNLOAD] Models directory: {:?}", models_dir);
+    let _ = std::fs::create_dir_all(&models_dir)
+        .map_err(|e| format!("Failed to create models directory: {}", e))?;
 
     // Download URL from HuggingFace (whisper.cpp models)
     let base_url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
     let filename = format!("ggml-{}.bin", model.model_name());
     let url = format!("{}/{}", base_url, filename);
+    println!("[MODEL DOWNLOAD] Download URL: {}", url);
 
     // Emit download start event
+    println!("[MODEL DOWNLOAD] Emitting start event");
     let _ = app.emit("model-download-progress", ModelDownloadProgress {
         model: model_name.clone(),
         progress: 0,
         stage: DownloadStage::Starting,
+        downloaded_bytes: None,
+        total_bytes: Some(expected_size),
     });
 
     // Perform the download
-    match download_model_file(&url, &model_path, |progress| {
-        let _ = app.emit("model-download-progress", ModelDownloadProgress {
-            model: model_name.clone(),
-            progress: (progress * 100.0) as u8,
-            stage: DownloadStage::Downloading,
-        });
-    }).await {
+    println!("[MODEL DOWNLOAD] Calling download_model_file...");
+    match download_model_file(
+        &url,
+        &model_path,
+        model_name.clone(),
+        expected_size,
+        |progress| {
+            println!("[MODEL DOWNLOAD] Progress: {}% - {} bytes / {} bytes",
+                progress.progress,
+                progress.downloaded_bytes.unwrap_or(0),
+                progress.total_bytes.unwrap_or(0));
+            let _ = app.emit("model-download-progress", progress);
+        },
+    ).await {
         Ok(_) => {
-            let _ = app.emit("model-download-complete", ModelDownloadComplete {
-                model: model_name,
+            println!("[MODEL DOWNLOAD] Download complete, verifying file...");
+            // Emit verifying stage
+            let _ = app.emit("model-download-progress", ModelDownloadProgress {
+                model: model_name.clone(),
+                progress: 100,
+                stage: DownloadStage::Verifying,
+                downloaded_bytes: Some(expected_size),
+                total_bytes: Some(expected_size),
             });
-            Ok(())
+
+            // Verify the file
+            match verify_model_file(&model_path, expected_size) {
+                Ok(_) => {
+                    println!("[MODEL DOWNLOAD] Verification successful, emitting complete event");
+                    let _ = app.emit("model-download-complete", ModelDownloadComplete {
+                        model: model_name,
+                    });
+                    Ok(())
+                }
+                Err(e) => {
+                    println!("[MODEL DOWNLOAD] Verification failed: {}", e);
+                    // Clean up corrupted file
+                    let _ = std::fs::remove_file(&model_path);
+                    let _ = app.emit("model-download-error", ModelDownloadError {
+                        model: model_name,
+                        error: format!("Verification failed: {}", e),
+                    });
+                    Err(format!("Verification failed: {}", e))
+                }
+            }
         }
         Err(e) => {
+            println!("[MODEL DOWNLOAD] Download error: {}", e);
             let _ = app.emit("model-download-error", ModelDownloadError {
                 model: model_name,
                 error: e.clone(),
@@ -187,16 +238,51 @@ pub async fn download_model_async(
     }
 }
 
+/// Verify the downloaded model file
+fn verify_model_file(path: &Path, expected_size: u64) -> Result<(), String> {
+    // Check file exists
+    if !path.exists() {
+        return Err("Downloaded file not found".to_string());
+    }
+
+    // Check file size
+    let metadata = std::fs::metadata(path)
+        .map_err(|e| format!("Failed to read file metadata: {}", e))?;
+
+    let actual_size = metadata.len();
+
+    // Allow 5% variance in file size (actual HuggingFace sizes may vary)
+    let size_variance = (expected_size as f64 * 0.05) as u64;
+    let min_size = expected_size.saturating_sub(size_variance);
+    let max_size = expected_size.saturating_add(size_variance);
+
+    if actual_size < min_size || actual_size > max_size {
+        return Err(format!(
+            "File size mismatch: expected ~{} bytes, got {} bytes",
+            expected_size, actual_size
+        ));
+    }
+
+    Ok(())
+}
+
 /// Download progress event
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelDownloadProgress {
     pub model: String,
     pub progress: u8,
     pub stage: DownloadStage,
+    /// Number of bytes downloaded (only available during downloading stage)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub downloaded_bytes: Option<u64>,
+    /// Total file size in bytes
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_bytes: Option<u64>,
 }
 
 /// Download stage
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum DownloadStage {
     Starting,
     Downloading,
@@ -217,61 +303,169 @@ pub struct ModelDownloadError {
     pub error: String,
 }
 
-/// Download a model file with progress callback
+/// Throttled progress tracker for model downloads
+///
+/// Only emits progress updates when:
+/// 1. Progress changes by at least 1%, OR
+/// 2. At least 100ms has elapsed since the last update
+struct ProgressThrottler {
+    last_emitted_percent: u8,
+    last_emit_time: std::time::Instant,
+    model_name: String,
+    total_bytes: u64,
+}
+
+impl ProgressThrottler {
+    fn new(model_name: String, total_bytes: u64) -> Self {
+        Self {
+            last_emitted_percent: 0,
+            last_emit_time: std::time::Instant::now(),
+            model_name,
+            total_bytes,
+        }
+    }
+
+    /// Returns Some(progress) if should emit, None if throttled
+    fn should_emit(&mut self, downloaded_bytes: u64) -> Option<ModelDownloadProgress> {
+        let percent = if self.total_bytes > 0 {
+            ((downloaded_bytes as f64 / self.total_bytes as f64) * 100.0) as u8
+        } else {
+            0
+        };
+
+        let percent_change = percent.abs_diff(self.last_emitted_percent);
+        let time_elapsed = self.last_emit_time.elapsed();
+
+        // Emit if: 1% change OR 100ms elapsed
+        if percent_change >= 1 || time_elapsed.as_millis() >= 100 {
+            self.last_emitted_percent = percent;
+            self.last_emit_time = std::time::Instant::now();
+
+            Some(ModelDownloadProgress {
+                model: self.model_name.clone(),
+                progress: percent,
+                stage: DownloadStage::Downloading,
+                downloaded_bytes: Some(downloaded_bytes),
+                total_bytes: Some(self.total_bytes),
+            })
+        } else {
+            None
+        }
+    }
+
+    /// Force emit final 100% progress
+    fn final_progress(&self) -> ModelDownloadProgress {
+        ModelDownloadProgress {
+            model: self.model_name.clone(),
+            progress: 100,
+            stage: DownloadStage::Downloading,
+            downloaded_bytes: Some(self.total_bytes),
+            total_bytes: Some(self.total_bytes),
+        }
+    }
+}
+
+/// Download a model file with streaming and throttled progress callback
+///
+/// Streams directly to disk (memory-efficient) and throttles progress updates
+/// to avoid flooding the frontend with events.
 async fn download_model_file<F>(
     url: &str,
     dest_path: &Path,
+    model_name: String,
+    expected_size: u64,
     mut progress_callback: F,
 ) -> Result<(), String>
 where
-    F: FnMut(f64),
+    F: FnMut(ModelDownloadProgress),
 {
     use reqwest::Client;
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
 
-    progress_callback(0.0);
+    println!("[MODEL DOWNLOAD] download_model_file: Starting download from {}", url);
 
+    // Create the parent directory if it doesn't exist
+    if let Some(parent) = dest_path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| format!("Failed to create directory: {}", e))?;
+    }
+
+    // Create HTTP client
+    println!("[MODEL DOWNLOAD] Creating HTTP client...");
     let client = Client::builder()
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
+    println!("[MODEL DOWNLOAD] HTTP client created");
 
+    // Start the download request
+    println!("[MODEL DOWNLOAD] Starting HTTP GET request...");
     let response = client
         .get(url)
         .send()
         .await
         .map_err(|e| format!("Failed to connect to download server: {}", e))?;
+    println!("[MODEL DOWNLOAD] Got response: {:?}", response.status());
 
     if !response.status().is_success() {
         return Err(format!("Download failed with status: {}", response.status()));
     }
 
-    let total_bytes = response.content_length().unwrap_or(0);
-    let mut downloaded = 0u64;
-    let mut buffer = Vec::new();
+    // Get content length from response headers
+    let total_bytes = response.content_length().unwrap_or(expected_size);
+    println!("[MODEL DOWNLOAD] Content-Length: {} bytes", total_bytes);
 
-    let mut stream = response.bytes_stream();
-    use futures_util::StreamExt;
-
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| format!("Download error: {}", e))?;
-        downloaded += chunk.len() as u64;
-        buffer.extend_from_slice(&chunk);
-
-        if total_bytes > 0 {
-            progress_callback(downloaded as f64 / total_bytes as f64);
-        }
-    }
-
-    // Write to file
+    // Create output file and download with streaming
+    println!("[MODEL DOWNLOAD] Creating output file: {:?}", dest_path);
     let mut file = tokio::fs::File::create(dest_path)
         .await
         .map_err(|e| format!("Failed to create model file: {}", e))?;
 
-    file.write_all(&buffer)
+    // Set up progress throttler
+    let mut throttler = ProgressThrottler::new(model_name, total_bytes);
+
+    // Byte stream reader with 8KB chunks
+    let mut downloaded = 0u64;
+    let mut stream = response.bytes_stream();
+    let mut chunk_count = 0u64;
+
+    println!("[MODEL DOWNLOAD] Starting download loop...");
+    while let Some(chunk_result) = stream.next().await {
+        let chunk = chunk_result.map_err(|e| format!("Download error: {}", e))?;
+        chunk_count += 1;
+
+        // Write chunk directly to file (streaming - no memory buffering)
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| format!("Failed to write to model file: {}", e))?;
+
+        downloaded += chunk.len() as u64;
+
+        // Log every 100 chunks
+        if chunk_count % 100 == 0 {
+            println!("[MODEL DOWNLOAD] Downloaded {} chunks, {} bytes so far", chunk_count, downloaded);
+        }
+
+        // Throttled progress callback
+        if let Some(progress) = throttler.should_emit(downloaded) {
+            progress_callback(progress);
+        }
+    }
+
+    println!("[MODEL DOWNLOAD] Download loop finished. Total chunks: {}, Total bytes: {}", chunk_count, downloaded);
+
+    // Ensure progress reaches 100% before completing
+    let final_progress = throttler.final_progress();
+    progress_callback(final_progress);
+
+    // Sync file to disk
+    println!("[MODEL DOWNLOAD] Flushing file to disk...");
+    file.flush()
         .await
-        .map_err(|e| format!("Failed to write model file: {}", e))?;
+        .map_err(|e| format!("Failed to flush model file: {}", e))?;
 
-    progress_callback(1.0);
-
+    println!("[MODEL DOWNLOAD] File download complete");
     Ok(())
 }
 
@@ -367,11 +561,11 @@ mod tests {
     #[test]
     fn test_model_file_size_calculation() {
         // Test model size in bytes
-        assert_eq!(WhisperModel::Tiny.size_bytes(), 39 * 1024 * 1024);
-        assert_eq!(WhisperModel::Base.size_bytes(), 74 * 1024 * 1024);
-        assert_eq!(WhisperModel::Small.size_bytes(), 244 * 1024 * 1024);
-        assert_eq!(WhisperModel::Medium.size_bytes(), 769 * 1024 * 1024);
-        assert_eq!(WhisperModel::Large.size_bytes(), 1536 * 1024 * 1024);
+        assert_eq!(WhisperModel::Tiny.size_bytes(), 74 * 1024 * 1024);
+        assert_eq!(WhisperModel::Base.size_bytes(), 142 * 1024 * 1024);
+        assert_eq!(WhisperModel::Small.size_bytes(), 466 * 1024 * 1024);
+        assert_eq!(WhisperModel::Medium.size_bytes(), 1500 * 1024 * 1024);
+        assert_eq!(WhisperModel::Large.size_bytes(), 2900 * 1024 * 1024);
     }
 
     #[test]
@@ -381,18 +575,18 @@ mod tests {
         let base_mb = WhisperModel::Base.size_bytes() as f64 / (1024.0 * 1024.0);
         let small_mb = WhisperModel::Small.size_bytes() as f64 / (1024.0 * 1024.0);
 
-        assert!((tiny_mb - 39.0).abs() < 0.1);
-        assert!((base_mb - 74.0).abs() < 0.1);
-        assert!((small_mb - 244.0).abs() < 0.1);
+        assert!((tiny_mb - 74.0).abs() < 0.1);
+        assert!((base_mb - 142.0).abs() < 0.1);
+        assert!((small_mb - 466.0).abs() < 0.1);
     }
 
     #[test]
     fn test_model_display_names() {
-        assert_eq!(WhisperModel::Tiny.display_name(), "Tiny (39MB)");
-        assert_eq!(WhisperModel::Base.display_name(), "Base (74MB)");
-        assert_eq!(WhisperModel::Small.display_name(), "Small (244MB)");
-        assert_eq!(WhisperModel::Medium.display_name(), "Medium (769MB)");
-        assert_eq!(WhisperModel::Large.display_name(), "Large (1.5GB)");
+        assert_eq!(WhisperModel::Tiny.display_name(), "Tiny (74MB)");
+        assert_eq!(WhisperModel::Base.display_name(), "Base (142MB)");
+        assert_eq!(WhisperModel::Small.display_name(), "Small (466MB)");
+        assert_eq!(WhisperModel::Medium.display_name(), "Medium (1.5GB)");
+        assert_eq!(WhisperModel::Large.display_name(), "Large (2.9GB)");
     }
 
     #[test]
@@ -419,22 +613,34 @@ mod tests {
     fn test_model_info_serialization() {
         let info = ModelInfo {
             name: "small".to_string(),
-            display_name: "Small (244MB)".to_string(),
-            size_bytes: 244 * 1024 * 1024,
+            display_name: "Small (466MB)".to_string(),
+            size_bytes: 466 * 1024 * 1024,
             is_downloaded: false,
             is_active: true,
         };
 
-        // Test serialization
-        let json = serde_json::to_string(&info);
-        assert!(json.is_ok());
+        // Test serialization to camelCase
+        let json = serde_json::to_string_pretty(&info).unwrap();
+        println!("Serialized JSON: {}", json);
+        assert!(json.contains(r#""displayName""#));
+        assert!(json.contains(r#""sizeBytes""#));
+        assert!(json.contains(r#""isDownloaded""#));
+        assert!(json.contains(r#""isActive""#));
 
-        // Test deserialization
-        let parsed: Result<ModelInfo, _> = serde_json::from_str(&json.unwrap());
-        assert!(parsed.is_ok());
-        let parsed_info = parsed.unwrap();
-        assert_eq!(parsed_info.name, "small");
-        assert_eq!(parsed_info.size_bytes, 244 * 1024 * 1024);
+        // Test deserialization from camelCase
+        let camel_case_json = r#"{
+            "name": "base",
+            "displayName": "Base (142MB)",
+            "sizeBytes": 148897792,
+            "isDownloaded": true,
+            "isActive": false
+        }"#;
+        let parsed: ModelInfo = serde_json::from_str(camel_case_json).unwrap();
+        assert_eq!(parsed.name, "base");
+        assert_eq!(parsed.display_name, "Base (142MB)");
+        assert_eq!(parsed.size_bytes, 148897792);
+        assert_eq!(parsed.is_downloaded, true);
+        assert_eq!(parsed.is_active, false);
     }
 
     #[test]
@@ -461,10 +667,26 @@ mod tests {
             model: "small".to_string(),
             progress: 50,
             stage: DownloadStage::Downloading,
+            downloaded_bytes: Some(244 * 1024 * 1024),
+            total_bytes: Some(488 * 1024 * 1024),
         };
 
         assert_eq!(progress.model, "small");
         assert_eq!(progress.progress, 50);
+        assert_eq!(progress.downloaded_bytes, Some(244 * 1024 * 1024));
+        assert_eq!(progress.total_bytes, Some(488 * 1024 * 1024));
+
+        // Test without byte counts (for Starting stage)
+        let start_progress = ModelDownloadProgress {
+            model: "tiny".to_string(),
+            progress: 0,
+            stage: DownloadStage::Starting,
+            downloaded_bytes: None,
+            total_bytes: Some(78 * 1024 * 1024),
+        };
+
+        assert_eq!(start_progress.downloaded_bytes, None);
+        assert_eq!(start_progress.total_bytes, Some(78 * 1024 * 1024));
     }
 
     #[test]
@@ -474,6 +696,8 @@ mod tests {
             model: "test".to_string(),
             progress: 0,
             stage: DownloadStage::Starting,
+            downloaded_bytes: None,
+            total_bytes: None,
         };
         assert!(progress.progress <= 100);
 
@@ -481,6 +705,8 @@ mod tests {
             model: "test".to_string(),
             progress: 100,
             stage: DownloadStage::Complete,
+            downloaded_bytes: Some(1000),
+            total_bytes: Some(1000),
         };
         assert!(progress.progress <= 100);
     }

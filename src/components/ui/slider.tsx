@@ -37,7 +37,7 @@ const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
         onMouseLeave={() => setIsHovered(false)}
       >
         {/* Track background */}
-        <div className="absolute w-full h-1.5 bg-zinc-700 rounded-full overflow-hidden">
+        <div className="absolute w-full h-1.5 bg-input rounded-full overflow-hidden">
           {/* Fill bar */}
           <div
             className="h-full bg-primary transition-all duration-150 ease-out"

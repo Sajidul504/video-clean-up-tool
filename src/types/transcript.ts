@@ -91,4 +91,8 @@ export interface ModelDownloadProgress {
   progress: number;
   /** Current stage */
   stage: "starting" | "downloading" | "verifying" | "complete";
+  /** Number of bytes downloaded (only available during downloading stage) */
+  downloadedBytes?: number;
+  /** Total file size in bytes (only available when known) */
+  totalBytes?: number;
 }

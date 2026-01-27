@@ -173,7 +173,7 @@ export function AIToolsPanel({
             <CardHeader className="p-3 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-amber-400" />
+                  <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                   Detection Settings
                 </CardTitle>
                 <Button
@@ -278,7 +278,7 @@ export function AIToolsPanel({
           {!statistics && !isAnalyzing && !error && (
             <Card>
               <CardContent className="p-4 text-center">
-                <Sparkles className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
+                <Sparkles className="w-10 h-10 text-muted-foreground mx-auto mb-3 opacity-30" />
                 <p className="text-sm text-muted-foreground mb-3">
                   Analyze your video to detect filler words and silences
                 </p>
@@ -352,19 +352,19 @@ export function AIToolsPanel({
               </CardHeader>
               <CardContent className="p-3 pt-0">
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="bg-zinc-800 rounded-md p-2">
+                  <div className="bg-muted rounded-md p-2">
                     <p className="text-[10px] uppercase text-muted-foreground tracking-wider">
                       Original
                     </p>
-                    <p className="text-sm font-semibold tabular-nums">
+                    <p className="text-sm font-semibold tabular-nums text-foreground">
                       {formatTime(statistics.original_duration)}
                     </p>
                   </div>
-                  <div className="bg-zinc-800 rounded-md p-2">
+                  <div className="bg-muted rounded-md p-2">
                     <p className="text-[10px] uppercase text-muted-foreground tracking-wider">
                       After Edit
                     </p>
-                    <p className="text-sm font-semibold tabular-nums">
+                    <p className="text-sm font-semibold tabular-nums text-foreground">
                       {formatTime(statistics.edited_duration)}
                     </p>
                   </div>
@@ -385,18 +385,18 @@ export function AIToolsPanel({
                     </p>
                   </div>
                   <div className="bg-amber-500/10 rounded-md p-2">
-                    <p className="text-[10px] uppercase text-amber-400 tracking-wider">
+                    <p className="text-[10px] uppercase text-amber-600 dark:text-amber-400 tracking-wider">
                       Fillers
                     </p>
-                    <p className="text-sm font-semibold text-amber-400 tabular-nums">
+                    <p className="text-sm font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
                       {statistics.filler_count}
                     </p>
                   </div>
-                  <div className="bg-violet-400/10 rounded-md p-2">
-                    <p className="text-[10px] uppercase text-violet-400 tracking-wider">
+                  <div className="bg-violet-500/10 rounded-md p-2">
+                    <p className="text-[10px] uppercase text-violet-600 dark:text-violet-400 tracking-wider">
                       Silences
                     </p>
-                    <p className="text-sm font-semibold text-violet-400 tabular-nums">
+                    <p className="text-sm font-semibold text-violet-600 dark:text-violet-400 tabular-nums">
                       {statistics.silence_count}
                     </p>
                   </div>
@@ -417,7 +417,7 @@ export function AIToolsPanel({
                   <div className="flex items-center gap-1">
                     <Tooltip content="Toggle all segments">
                       <Button variant="ghost" size="icon" className="h-6 w-6" onClick={handleToggleAll}>
-                        <Settings2 className="w-3 h-3" />
+                        <Settings2 className="w-3 h-3 text-foreground" />
                       </Button>
                     </Tooltip>
                     <Tooltip content="Remove all detected">
@@ -440,7 +440,7 @@ export function AIToolsPanel({
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "all"
                         ? "bg-primary text-primary-foreground"
-                        : "bg-zinc-700 text-muted-foreground hover:bg-zinc-600"
+                        : "bg-muted text-muted-foreground hover:bg-muted/80"
                     )}
                   >
                     All ({segments.length})
@@ -450,8 +450,8 @@ export function AIToolsPanel({
                     className={cn(
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "filler"
-                        ? "bg-amber-500/20 text-amber-400"
-                        : "bg-zinc-700 text-muted-foreground hover:bg-zinc-600"
+                        ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
+                        : "bg-muted text-muted-foreground hover:bg-muted/80"
                     )}
                   >
                     Fillers ({fillerCount})
@@ -461,8 +461,8 @@ export function AIToolsPanel({
                     className={cn(
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "silence"
-                        ? "bg-violet-400/20 text-violet-400"
-                        : "bg-zinc-700 text-muted-foreground hover:bg-zinc-600"
+                        ? "bg-violet-500/20 text-violet-600 dark:text-violet-400"
+                        : "bg-muted text-muted-foreground hover:bg-muted/80"
                     )}
                   >
                     Silences ({silenceCount})
@@ -477,7 +477,7 @@ export function AIToolsPanel({
                         key={segment.id}
                         className={cn(
                           "flex items-center gap-2 p-2 rounded-md transition-colors cursor-pointer",
-                          "hover:bg-zinc-700",
+                          "hover:bg-muted",
                           segment.isActive
                             ? "border-l-2 border-success"
                             : "border-l-2 border-destructive opacity-70"
@@ -489,8 +489,8 @@ export function AIToolsPanel({
                           className={cn(
                             "w-2 h-2 rounded-full shrink-0",
                             segment.type === "filler_word"
-                              ? "bg-amber-400"
-                              : "bg-violet-400"
+                              ? "bg-amber-600 dark:bg-amber-400"
+                              : "bg-violet-600 dark:bg-violet-400"
                           )}
                         />
                         {/* Content */}

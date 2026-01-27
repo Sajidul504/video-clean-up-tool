@@ -10,7 +10,7 @@
  */
 
 use crate::services::{
-    self, audio_processor, filler_detector, model_manager, segment_analyzer, transcription,
+    self, audio_processor, filler_detector, model_manager, segment_analyzer, settings, transcription,
 };
 use crate::models::VideoMetadata;
 use serde::{Deserialize, Serialize};
@@ -338,4 +338,31 @@ pub async fn download_model(
     app: AppHandle,
 ) -> Result<(), String> {
     model_manager::download_model_async(model_name, app).await
+}
+
+// ============================================================================
+// SETTINGS COMMANDS
+// ============================================================================
+
+/// Get the current theme mode
+#[tauri::command]
+pub fn get_theme() -> String {
+    let app_settings = settings::get_settings();
+    match app_settings.theme {
+        settings::ThemeMode::Light => "light".to_string(),
+        settings::ThemeMode::Dark => "dark".to_string(),
+        settings::ThemeMode::System => "system".to_string(),
+    }
+}
+
+/// Set the theme mode
+#[tauri::command]
+pub fn set_theme(mode: String) -> Result<(), String> {
+    let theme = match mode.as_str() {
+        "light" => settings::ThemeMode::Light,
+        "dark" => settings::ThemeMode::Dark,
+        "system" => settings::ThemeMode::System,
+        _ => return Err(format!("Invalid theme mode: {}", mode)),
+    };
+    settings::set_theme(theme)
 }

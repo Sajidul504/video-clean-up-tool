@@ -44,12 +44,12 @@ export function Toaster() {
           title: "font-medium text-sm",
           description: "text-sm text-muted-foreground",
           actionButton: "bg-primary text-primary-foreground hover:bg-primary/90",
-          cancelButton: "bg-zinc-700 text-zinc-400 hover:bg-zinc-600",
-          closeButton: "bg-transparent border-zinc-700 text-zinc-400 hover:bg-zinc-700",
-          success: "border-green-500/30 bg-green-500/10",
-          error: "border-red-500/30 bg-red-500/10",
+          cancelButton: "bg-muted text-muted-foreground hover:bg-muted/80 border border-border",
+          closeButton: "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+          success: "border-success/30 bg-success/10",
+          error: "border-destructive/30 bg-destructive/10",
           warning: "border-amber-500/30 bg-amber-500/10",
-          info: "border-blue-500/30 bg-blue-500/10",
+          info: "border-primary/30 bg-primary/10",
         },
       }}
     />

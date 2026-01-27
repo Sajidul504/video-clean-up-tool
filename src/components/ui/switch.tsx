@@ -33,8 +33,8 @@ const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
         />
         <div
           className={cn(
-            "w-9 h-5 rounded-full transition-colors duration-150 ease-out",
-            checked ? "bg-primary" : "bg-zinc-700"
+            "w-9 h-5 rounded-full flex items-center transition-colors duration-150 ease-out",
+            checked ? "bg-primary" : "bg-input"
           )}
         >
           <div

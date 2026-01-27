@@ -228,7 +228,7 @@ export function TranscriptPanel({
             placeholder="Search transcript..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-zinc-800 border border-border rounded-md pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            className="w-full bg-muted border border-border rounded-md pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring text-foreground placeholder:text-muted-foreground"
           />
         </div>
       </div>
@@ -255,7 +255,7 @@ export function TranscriptPanel({
         <div className="p-4">
           {!hasTranscription ? (
             <div className="flex flex-col items-center justify-center h-48 text-center">
-              <FileText className="w-12 h-12 text-muted-foreground/30 mb-3" />
+              <FileText className="w-12 h-12 text-muted-foreground mb-3 opacity-30" />
               <p className="text-sm text-muted-foreground mb-1">No transcript available</p>
               <p className="text-xs text-muted-foreground">
                 {searchQuery ? "Try a different search term" : "Import a video to start transcription"}
@@ -309,11 +309,11 @@ export function TranscriptPanel({
                             className={cn(
                               "inline transition-colors cursor-pointer",
                               // Base styles
-                              "hover:bg-zinc-700 rounded px-0.5",
+                              "hover:bg-muted rounded px-0.5",
                               // Active word (currently playing)
                               isActive && "bg-primary/30 text-primary-foreground",
                               // Selected word (clicked)
-                              isSelected && !isActive && "bg-zinc-700",
+                              isSelected && !isActive && "bg-muted",
                               // Filler word styling
                               isFiller && !isActive && !isSelected && "word-filler",
                               // Silence styling
@@ -371,9 +371,9 @@ export function TranscriptPanel({
                     "text-xs px-2 py-0.5 rounded transition-colors",
                     segment.isActive
                       ? segment.type === "filler_word"
-                        ? "bg-amber-400/20 text-amber-400 hover:bg-amber-400/30"
-                        : "bg-violet-400/20 text-violet-400 hover:bg-violet-400/30"
-                      : "bg-zinc-700 text-zinc-500 hover:bg-zinc-600"
+                        ? "bg-amber-500/20 text-amber-600 dark:text-amber-400 hover:bg-amber-500/30"
+                        : "bg-violet-500/20 text-violet-600 dark:text-violet-400 hover:bg-violet-500/30"
+                      : "bg-muted text-muted-foreground hover:bg-muted/80"
                   )}
                 >
                   {segment.type === "filler_word"

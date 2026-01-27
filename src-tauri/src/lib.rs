@@ -11,6 +11,9 @@
 
 use tauri::Emitter;
 
+#[cfg(debug_assertions)]
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
 // Re-export for testing
 pub use commands::greet;
 
@@ -23,6 +26,8 @@ pub mod services;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::greet,
             commands::get_video_metadata,
@@ -42,11 +47,17 @@ pub fn run() {
             commands::is_model_downloaded,
             commands::delete_model,
             commands::download_model,
+            commands::get_theme,
+            commands::set_theme,
         ])
         .setup(|app| {
+            use tauri::Manager;
+
             // Background initialization after UI is visible
             // Emit event when ready
             let _ = app.emit("app-ready", ());
+
+
 
             Ok(())
         })

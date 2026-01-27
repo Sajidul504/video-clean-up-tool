@@ -72,8 +72,8 @@ const DropdownMenuItem = React.forwardRef<HTMLButtonElement, DropdownMenuItemPro
         ref={ref}
         className={cn(
           "relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors",
-          "hover:bg-muted hover:text-accent-foreground",
-          "focus:bg-muted focus:text-accent-foreground",
+          "hover:bg-muted hover:text-foreground",
+          "focus:bg-muted focus:text-foreground",
           inset && "pl-8",
           className
         )}

@@ -18,15 +18,15 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WhisperModel {
-    /// Tiny model (39 MB) - fastest, least accurate
+    /// Tiny model (74 MB) - fastest, least accurate
     Tiny,
-    /// Base model (74 MB)
+    /// Base model (142 MB)
     Base,
-    /// Small model (244 MB) - default, good balance
+    /// Small model (466 MB) - default, good balance
     Small,
-    /// Medium model (769 MB) - slower, more accurate
+    /// Medium model (1.5 GB) - slower, more accurate
     Medium,
-    /// Large model (1.5 GB) - slowest, most accurate (not recommended)
+    /// Large model (2.9 GB) - slowest, most accurate (not recommended)
     Large,
 }
 
@@ -42,25 +42,25 @@ impl WhisperModel {
         }
     }
 
-    /// Get model size in bytes (approximate)
+    /// Get model size in bytes (actual HuggingFace file sizes)
     pub fn size_bytes(&self) -> u64 {
         match self {
-            WhisperModel::Tiny => 39 * 1024 * 1024,
-            WhisperModel::Base => 74 * 1024 * 1024,
-            WhisperModel::Small => 244 * 1024 * 1024,
-            WhisperModel::Medium => 769 * 1024 * 1024,
-            WhisperModel::Large => 1536 * 1024 * 1024,
+            WhisperModel::Tiny => 74 * 1024 * 1024,
+            WhisperModel::Base => 142 * 1024 * 1024,
+            WhisperModel::Small => 466 * 1024 * 1024,
+            WhisperModel::Medium => 1500 * 1024 * 1024,
+            WhisperModel::Large => 2900 * 1024 * 1024,
         }
     }
 
     /// Get display name
     pub fn display_name(&self) -> &str {
         match self {
-            WhisperModel::Tiny => "Tiny (39MB)",
-            WhisperModel::Base => "Base (74MB)",
-            WhisperModel::Small => "Small (244MB)",
-            WhisperModel::Medium => "Medium (769MB)",
-            WhisperModel::Large => "Large (1.5GB)",
+            WhisperModel::Tiny => "Tiny (74MB)",
+            WhisperModel::Base => "Base (142MB)",
+            WhisperModel::Small => "Small (466MB)",
+            WhisperModel::Medium => "Medium (1.5GB)",
+            WhisperModel::Large => "Large (2.9GB)",
         }
     }
 

@@ -15,6 +15,7 @@ pub mod audio_processor;
 pub mod filler_detector;
 pub mod model_manager;
 pub mod segment_analyzer;
+pub mod settings;
 pub mod transcription;
 pub mod video_processor;
 pub mod video_stitcher;
@@ -34,6 +35,7 @@ pub use segment_analyzer::{
     calculate_edit_stats, create_speech_segments, generate_segments, EditStatistics,
     SegmentAnalysisConfig, SegmentAnalysisResult, TimelineSegment,
 };
+pub use settings::{get_settings, set_theme, AppSettings, ThemeMode};
 pub use transcription::{
     transcribe_audio, transcribe_video_async, TranscribedWord, TranscriptionConfig,
     TranscriptionResult, TranscriptionProgress, WhisperModel,

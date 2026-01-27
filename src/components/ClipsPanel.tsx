@@ -193,7 +193,7 @@ export function ClipsPanel({
       <ScrollArea className="flex-1">
         {clips.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-center p-4">
-            <Film className="w-12 h-12 text-muted-foreground/30 mb-3" />
+            <Film className="w-12 h-12 text-muted-foreground mb-3 opacity-30" />
             <p className="text-sm text-muted-foreground mb-1">No clips yet</p>
             <p className="text-xs text-muted-foreground">Import a video to get started</p>
           </div>
@@ -209,7 +209,7 @@ export function ClipsPanel({
                   key={clip.id}
                   className={cn(
                     "group relative flex items-center gap-2 p-2.5 rounded-md transition-all cursor-pointer",
-                    "hover:bg-zinc-700",
+                    "hover:bg-muted",
                     isActive && "bg-primary/10 border border-primary/30",
                     isDragging && "opacity-50"
                   )}
@@ -246,8 +246,8 @@ export function ClipsPanel({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-zinc-800">
-                        <Video className="w-4 h-4 text-zinc-700" />
+                      <div className="w-full h-full flex items-center justify-center bg-muted">
+                        <Video className="w-4 h-4 text-muted-foreground" />
                       </div>
                     )}
                   </div>

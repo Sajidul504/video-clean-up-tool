@@ -30,7 +30,7 @@ export function Tooltip({ content, children, side = "top" }: TooltipProps) {
 
       switch (side) {
         case "top":
-          top = rect.top - 8;
+          top = rect.bottom + 8;
           break;
         case "bottom":
           top = rect.bottom + 8;
@@ -55,10 +55,10 @@ export function Tooltip({ content, children, side = "top" }: TooltipProps) {
   };
 
   const positionStyles: Record<string, string> = {
-    top: "translate-x-1/2 -translate-y-full mb-2",
-    bottom: "translate-x-1/2 mt-2",
-    left: "translate-x-full -translate-y-1/2 mr-2",
-    right: "-translate-x-full -translate-y-1/2 ml-2",
+    top: "-translate-x-1/2",
+    bottom: "-translate-x-1/2",
+    left: "-translate-y-1/2",
+    right: "-translate-y-1/2",
   };
 
   return (
@@ -74,7 +74,7 @@ export function Tooltip({ content, children, side = "top" }: TooltipProps) {
       {isVisible && (
         <div
           className={cn(
-            "fixed z-50 px-2 py-1 text-xs bg-zinc-700 text-zinc-50 rounded shadow-md whitespace-nowrap pointer-events-none",
+            "fixed z-50 px-2 py-1 text-xs bg-popover text-popover-foreground border border-border rounded shadow-md whitespace-nowrap pointer-events-none",
             positionStyles[side]
           )}
           style={{
@@ -86,11 +86,11 @@ export function Tooltip({ content, children, side = "top" }: TooltipProps) {
           {/* Arrow */}
           <div
             className={cn(
-              "absolute w-2 h-2 bg-zinc-700 rotate-45",
-              side === "top" && "-bottom-1 left-1/2 -translate-x-1/2",
-              side === "bottom" && "-top-1 left-1/2 -translate-x-1/2",
-              side === "left" && "-right-1 top-1/2 -translate-y-1/2",
-              side === "right" && "-left-1 top-1/2 -translate-y-1/2"
+              "absolute w-2 h-2 bg-popover border border-border rotate-45",
+              side === "top" && "top-0 left-1/2 -translate-x-1/2 -translate-y-1/2",
+              side === "bottom" && "top-0 left-1/2 -translate-x-1/2 -translate-y-1/2",
+              side === "left" && "right-0 top-1/2 -translate-y-1/2 translate-x-1/2",
+              side === "right" && "left-0 top-1/2 -translate-y-1/2 -translate-x-1/2"
             )}
           />
         </div>

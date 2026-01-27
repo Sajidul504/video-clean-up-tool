@@ -20,8 +20,8 @@ const Badge = React.forwardRef<HTMLDivElement, BadgeProps>(
       secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
       destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/80",
       outline: "border border-border text-foreground",
-      success: "bg-green-500/20 text-green-400 hover:bg-green-500/30",
-      warning: "bg-amber-500/20 text-amber-400 hover:bg-amber-500/30",
+      success: "bg-success/20 text-success hover:bg-success/30",
+      warning: "bg-amber-500/20 text-amber-600 dark:text-amber-400 hover:bg-amber-500/30",
     };
 
     return (
