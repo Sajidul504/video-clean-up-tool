@@ -14,7 +14,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [ ] **Phase 0.5: Whisper Transcription** - Real speech-to-text with word-level timestamps [INSERTED]
 - [x] **Phase 1: Transcript Editor** - Word-level text editing that drives video timeline
-- [ ] **Phase 2: Timeline Sync & Preview** - Visual playback synchronization and cut visualization
+- [x] **Phase 2: Timeline Sync & Preview** - Visual playback synchronization and cut visualization
 - [ ] **Phase 3: Undo/Redo** - Edit history with cross-session persistence
 - [ ] **Phase 4: Project Persistence** - File-based storage with crash recovery
 - [ ] **Phase 5: Export** - Render final video with transcript cuts applied
@@ -91,11 +91,11 @@ Plans:
 - [x] 02-02: Add word highlighting sync during video playback
 - [x] 02-03: Update timeline canvas to visualize cut segments from transcript state
 - [x] 02-04: Implement preview mode that plays video respecting transcript cuts
-- [ ] 02-03-PLAN.md — Fix video playback blocking (BLOCKER: video doesn't play when clicking play button)
-- [ ] 02-04-PLAN.md — Fix scrubber position when clicking transcript words (MAJOR: timeline position incorrect)
-- [ ] 02-05-PLAN.md — Fix tiny timeline segments visualization (MINOR: segments too small to see)
+- [x] 02-03-PLAN.md — Fix video playback blocking (canplaythrough, readyState checks)
+- [x] 02-04-PLAN.md — Fix scrubber position when clicking transcript words (original-to-effective conversion)
+- [x] 02-05-PLAN.md — Fix tiny timeline segments visualization (minimum 4px width, hover expansion)
 
-**Gap Closure:** 2026-01-27 - Closing UAT gaps from Phase 2 verification
+**Completed:** 2026-01-27 (including gap closure)
 
 ### Phase 3: Undo/Redo
 
@@ -173,7 +173,7 @@ Phases execute in numeric order: 0.5 -> 1 -> 2 -> 3 -> 4 -> 5
 |-------|----------------|--------|-----------|
 | 0.5. Whisper Transcription | 3/3 | Complete | 2026-01-27 |
 | 1. Transcript Editor | 3/3 | Complete | 2026-01-27 |
-| 2. Timeline Sync & Preview | 4/7 | Gap Closure | 2026-01-27 |
+| 2. Timeline Sync & Preview | 7/7 | Complete | 2026-01-27 |
 | 3. Undo/Redo | 0/3 | Not started | - |
 | 4. Project Persistence | 0/5 | Not started | - |
 | 5. Export | 0/4 | Not started | - |
