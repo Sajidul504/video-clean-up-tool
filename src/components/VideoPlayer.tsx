@@ -59,6 +59,10 @@ export function VideoPlayer({
   }, [onTimeUpdate]);
 
   const [isLoading, setIsLoading] = useState(false);
+  // Debug isLoading changes
+  useEffect(() => {
+    console.log("[VideoPlayer] isLoading changed to:", isLoading);
+  }, [isLoading]);
   const [bufferedRanges, setBufferedRanges] = useState<{ start: number; end: number }[]>([]);
   const [hasError, setHasError] = useState(false);
   const [showControls, setShowControls] = useState(false);
@@ -258,7 +262,9 @@ export function VideoPlayer({
 
     const handleLoadedMetadata = () => {
       console.log("[VideoPlayer] loadedmetadata event fired, playIntentRef.current:", playIntentRef.current, "video.paused:", video.paused, "readyState:", video.readyState);
+      console.log("[VideoPlayer] calling setIsLoading(false)");
       setIsLoading(false);
+      console.log("[VideoPlayer] setIsLoading(false) called, isLoading should now be false");
       // If user tried to play before metadata was loaded, attempt play now
       if (playIntentRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         console.log("[VideoPlayer] loadedmetadata: attempting play (user intended to play)");
@@ -342,9 +348,11 @@ export function VideoPlayer({
       {/* Loading Spinner */}
       {isLoading && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/50">
+          {console.log("[VideoPlayer] Loading overlay rendering, isLoading=true")}
           <Loader2 className="w-12 h-12 text-primary animate-spin" />
         </div>
       )}
+      {!isLoading && console.log("[VideoPlayer] Loading overlay NOT rendered, isLoading=false")}
 
       {/* Error State */}
       {hasError && (
