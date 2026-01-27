@@ -208,7 +208,18 @@ export function VideoPlayer({
     if (!video) return;
 
     const handleLoad = () => {
+      // loadedmetadata is handled separately - this is for canplaythrough
       setIsLoading(false);
+    };
+
+    const handleLoadedMetadata = () => {
+      setIsLoading(false);
+      // If user tried to play before metadata was loaded, attempt play now
+      if (playIntentRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        video.play().catch((err) => {
+          console.log("[VideoPlayer] Play after loadedmetadata failed:", err.name, err.message);
+        });
+      }
     };
 
     const handleError = () => {
@@ -227,7 +238,7 @@ export function VideoPlayer({
       }
     };
 
-    video.addEventListener("loadedmetadata", handleLoad);
+    video.addEventListener("loadedmetadata", handleLoadedMetadata);
     video.addEventListener("canplaythrough", handleLoad);
     video.addEventListener("canplay", handleCanPlay);
     video.addEventListener("error", handleError);
@@ -235,7 +246,7 @@ export function VideoPlayer({
     video.addEventListener("progress", handleProgress);
 
     return () => {
-      video.removeEventListener("loadedmetadata", handleLoad);
+      video.removeEventListener("loadedmetadata", handleLoadedMetadata);
       video.removeEventListener("canplaythrough", handleLoad);
       video.removeEventListener("canplay", handleCanPlay);
       video.removeEventListener("error", handleError);
