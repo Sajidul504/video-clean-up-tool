@@ -1,18 +1,27 @@
 /**
- * TranscriptEditor component - Word-level transcript editing interface
+ * TranscriptEditor component - Word and paragraph-level transcript editing interface
  *
  * Consumes Zustand store to render span-wrapped words with interactive editing.
- * Users can click to select words and double-click to delete/restore them.
+ * Users can:
+ * - Click to select words and double-click to delete/restore them
+ * - Toggle between word and paragraph editing modes
+ * - Drag to select multiple words
+ * - Shift+click to select range of words
+ * - Press Delete key to delete selected words
+ * - Delete/restore entire paragraphs in paragraph mode
  */
 
-import { useMemo, useCallback } from "react";
-import { FileText, Film } from "lucide-react";
+import { useMemo, useCallback, useEffect } from "react";
+import { FileText, Film, Type } from "lucide-react";
 import { useTranscriptStore } from "@store/transcriptStore";
-import type { TranscriptionWord } from "../types/transcript";
+import type { TranscriptionWord, Paragraph } from "../types/transcript";
 import { WordSpan } from "./WordSpan";
 import { ScrollArea } from "./ui/scroll-area";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { SegmentHeader } from "./ui/segment-header";
 import { cn } from "@/lib/utils";
+import { useWordSelection } from "@hooks/useWordSelection";
 
 export interface TranscriptEditorProps {
   /** Optional className for container styling */
@@ -41,11 +50,17 @@ export function TranscriptEditor({ className }: TranscriptEditorProps) {
   // Select store state and actions
   const {
     words,
+    paragraphs,
     deletedWordIds,
     selectedWordIds,
+    editMode,
     toggleWordSelection,
     deleteWord,
     restoreWord,
+    deleteSelectedWords,
+    setEditMode,
+    deleteParagraph,
+    restoreParagraph,
   } = useTranscriptStore();
 
   // Group words by clip ID using useMemo for performance
@@ -90,6 +105,75 @@ export function TranscriptEditor({ className }: TranscriptEditorProps) {
     [deletedWordIds, deleteWord, restoreWord]
   );
 
+  // Multi-word selection hook
+  const {
+    handleMouseUp,
+    selectedRangeWords,
+    clearSelection,
+    registerWordIds,
+  } = useWordSelection({
+    onMultiSelect: (wordIds) => {
+      // Merge with existing selections
+      wordIds.forEach((id) => {
+        if (!selectedWordIds.includes(id)) {
+          toggleWordSelection(id);
+        }
+      });
+    },
+  });
+
+  // Register word IDs for range selection
+  useEffect(() => {
+    const wordIds = words.map((w) => w.id);
+    registerWordIds(wordIds);
+  }, [words, registerWordIds]);
+
+  // Handle Delete key - delete all selected words
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedWordIds.length > 0) {
+          e.preventDefault();
+          deleteSelectedWords();
+          clearSelection();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedWordIds, deleteSelectedWords, clearSelection]);
+
+  // Check if paragraph is deleted (all words deleted)
+  const isParagraphDeleted = useCallback(
+    (paragraph: Paragraph): boolean => {
+      return paragraph.wordIds.every((id) => deletedWordIds.has(id));
+    },
+    [deletedWordIds]
+  );
+
+  // Handle paragraph deletion
+  const handleDeleteParagraph = useCallback(
+    (paragraphId: string) => {
+      deleteParagraph(paragraphId);
+    },
+    [deleteParagraph]
+  );
+
+  // Handle paragraph restoration
+  const handleRestoreParagraph = useCallback(
+    (paragraphId: string) => {
+      restoreParagraph(paragraphId);
+    },
+    [restoreParagraph]
+  );
+
+  // Combine selected IDs from store and drag selection
+  const allSelectedIds = useMemo(() => {
+    const combined = [...selectedWordIds, ...selectedRangeWords];
+    return Array.from(new Set(combined));
+  }, [selectedWordIds, selectedRangeWords]);
+
   const hasWords = words.length > 0;
 
   return (
@@ -100,11 +184,37 @@ export function TranscriptEditor({ className }: TranscriptEditorProps) {
       )}
     >
       {/* Header */}
-      <div className="h-12 border-b border-border px-4 flex items-center shrink-0">
+      <div className="h-12 border-b border-border px-4 flex items-center justify-between shrink-0">
         <h2 className="font-semibold text-sm flex items-center gap-2">
           <FileText className="w-4 h-4 text-muted-foreground" />
           Transcript Editor
         </h2>
+
+        {/* Mode toggle */}
+        {hasWords && (
+          <div className="flex items-center gap-1">
+            <Button
+              variant={editMode === "word" ? "default" : "ghost"}
+              size="sm"
+              onClick={() => setEditMode("word")}
+              className="h-7 px-3 text-xs"
+              title="Edit individual words"
+            >
+              <Type className="w-3 h-3 mr-1" />
+              Word
+            </Button>
+            <Button
+              variant={editMode === "paragraph" ? "default" : "ghost"}
+              size="sm"
+              onClick={() => setEditMode("paragraph")}
+              className="h-7 px-3 text-xs"
+              title="Edit by paragraph"
+            >
+              <FileText className="w-3 h-3 mr-1" />
+              Paragraph
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Stats */}
@@ -139,8 +249,45 @@ export function TranscriptEditor({ className }: TranscriptEditorProps) {
                 Import a video to start transcription
               </p>
             </div>
+          ) : editMode === "paragraph" ? (
+            /* Paragraph mode rendering */
+            <div className="space-y-3" onMouseUp={handleMouseUp}>
+              {paragraphs.map((paragraph) => {
+                const paragraphWords = words.filter((w) =>
+                  paragraph.wordIds.includes(w.id)
+                );
+
+                if (paragraphWords.length === 0) return null;
+
+                const isDeleted = isParagraphDeleted(paragraph);
+
+                return (
+                  <div key={paragraph.id}>
+                    <SegmentHeader
+                      paragraph={paragraph}
+                      isDeleted={isDeleted}
+                      onDelete={handleDeleteParagraph}
+                      onRestore={handleRestoreParagraph}
+                    />
+                    <div className="text-sm leading-relaxed pl-3 py-2">
+                      {paragraphWords.map((word) => (
+                        <WordSpan
+                          key={word.id}
+                          word={word}
+                          isDeleted={deletedWordIds.has(word.id)}
+                          isSelected={allSelectedIds.includes(word.id)}
+                          onClick={handleWordClick}
+                          onDoubleClick={handleWordDoubleClick}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           ) : (
-            <div className="space-y-4">
+            /* Word mode rendering */
+            <div className="space-y-4" onMouseUp={handleMouseUp}>
               {/* Render words grouped by clip */}
               {clipsGrouped.map((clip) => (
                 <div key={clip.clipId}>
@@ -162,7 +309,7 @@ export function TranscriptEditor({ className }: TranscriptEditorProps) {
                         key={word.id}
                         word={word}
                         isDeleted={deletedWordIds.has(word.id)}
-                        isSelected={selectedWordIds.includes(word.id)}
+                        isSelected={allSelectedIds.includes(word.id)}
                         onClick={handleWordClick}
                         onDoubleClick={handleWordDoubleClick}
                       />

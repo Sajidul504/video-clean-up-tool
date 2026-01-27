@@ -5,7 +5,7 @@
  * Uses Selection API for drag-based multi-word selection.
  */
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useRef } from "react";
 
 export interface UseWordSelectionOptions {
   /** Callback when a single word is selected */
@@ -25,6 +25,8 @@ export interface WordSelectionReturn {
   clearSelection: () => void;
   /** Track last selected word for Shift+click range selection */
   handleWordClick: (wordId: string, event: React.MouseEvent) => void;
+  /** Register word IDs with their indices for Shift+click range selection */
+  registerWordIds: (wordIds: string[]) => void;
 }
 
 /**
@@ -64,7 +66,7 @@ export interface WordSelectionReturn {
 export function useWordSelection(
   options: UseWordSelectionOptions = {}
 ): WordSelectionReturn {
-  const { onWordSelect, onWordDeselect, onMultiSelect } = options;
+  const { onWordSelect, onMultiSelect } = options;
 
   const [selectedRangeWords, setSelectedRangeWords] = useState<string[]>([]);
   const [lastSelectedWord, setLastSelectedWord] = useState<string | null>(null);
@@ -196,28 +198,11 @@ export function useWordSelection(
     wordIndexMapRef.current = newMap;
   }, []);
 
-  // Auto-register words when they change (detect via store or prop)
-  // For now, we'll expose a method to register words
-  useEffect(() => {
-    // This is a placeholder - in practice, the parent component
-    // should call registerWordIds when words are loaded
-    // or we can accept wordIds as a parameter to the hook
-  }, [registerWordIds]);
-
   return {
     handleMouseUp,
     selectedRangeWords,
     clearSelection,
     handleWordClick,
-    // Expose for parent to register word IDs
     registerWordIds,
   };
-}
-
-/**
- * Export hook registration method separately for clarity
- */
-export interface WordSelectionWithRegistration extends WordSelectionReturn {
-  /** Register word IDs with their indices for Shift+click range selection */
-  registerWordIds: (wordIds: string[]) => void;
 }
