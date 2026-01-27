@@ -255,24 +255,32 @@ export function VideoPlayer({
   // Use requestAnimationFrame for smoother time updates during playback
   useEffect(() => {
     let rafId: number | null = null;
+    let lastUpdateTime = 0;
 
     const updateLoop = () => {
       if (videoRef.current && isPlaying) {
-        // Directly update using video's current time for lower latency
-        let time = videoRef.current.currentTime;
+        // Use the video's actual currentTime, but subtract a small buffer
+        // to account for video decoding/rendering lag
+        const videoTime = videoRef.current.currentTime;
+        const displayTime = Math.max(0, videoTime - 0.05); // 50ms behind actual
 
         // Adjust for removed segments
         let removedOffset = 0;
         const removedSegs = removedSegmentsRef.current;
         for (const seg of removedSegs) {
-          if (time < seg.start) {
+          if (displayTime < seg.start) {
             break;
           }
           removedOffset += seg.end - seg.start;
         }
 
-        const adjustedTime = Math.max(0, time - removedOffset);
-        onTimeUpdateRef.current?.(adjustedTime);
+        const adjustedTime = Math.max(0, displayTime - removedOffset);
+
+        // Only update if changed by more than 0.03s to reduce React state updates
+        if (Math.abs(adjustedTime - lastUpdateTime) > 0.03) {
+          onTimeUpdateRef.current?.(adjustedTime);
+          lastUpdateTime = adjustedTime;
+        }
 
         rafId = requestAnimationFrame(updateLoop);
       }
