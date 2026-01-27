@@ -230,8 +230,8 @@ export function VideoPlayer({
     // Retry play when video becomes ready - handles the case where
     // play was attempted before video was ready
     const handleCanPlay = () => {
-      // Retry play if we're supposed to be playing
-      if (isPlaying && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      // Retry play if user intends to play but video isn't playing yet
+      if (playIntentRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         video.play().catch((err) => {
           console.log("[VideoPlayer] Retry play failed:", err.name, err.message);
         });
@@ -253,7 +253,7 @@ export function VideoPlayer({
       video.removeEventListener("timeupdate", handleTimeUpdate);
       video.removeEventListener("progress", handleProgress);
     };
-  }, [handleTimeUpdate, handleProgress, isPlaying]);
+  }, [handleTimeUpdate, handleProgress]);
 
   // Calculate buffered percentage
   const bufferedPercentage = useMemo(() => {
