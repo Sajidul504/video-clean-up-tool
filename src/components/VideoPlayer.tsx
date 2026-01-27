@@ -389,10 +389,14 @@ export function VideoPlayer({
       >
         {/* Play/Pause Button */}
         <button
-          onClick={togglePlayPause}
+          onClick={(e) => {
+            console.log("[VideoPlayer] Button clicked! Event:", e);
+            togglePlayPause();
+          }}
           title={isPlaying ? "Pause (Space)" : "Play (Space)"}
           className="flex items-center justify-center w-10 h-10 bg-white text-black rounded-lg hover:bg-white/90 transition-colors"
           aria-label={isPlaying ? "Pause" : "Play"}
+          type="button"
         >
           {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
         </button>
