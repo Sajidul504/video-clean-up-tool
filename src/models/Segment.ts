@@ -167,7 +167,9 @@ export function mergeOverlappingSegments(segments: Segment[]): Segment[] {
         ...last,
         endTime: Math.max(last.endTime, segment.endTime),
         duration: Math.max(last.endTime, segment.endTime) - last.startTime,
-        confidence: Math.max(last.confidence, segment.confidence),
+        confidence: last.confidence !== undefined && segment.confidence !== undefined
+          ? Math.max(last.confidence, segment.confidence)
+          : last.confidence ?? segment.confidence,
       };
       merged[merged.length - 1] = mergedSegment;
     } else {
@@ -177,6 +179,33 @@ export function mergeOverlappingSegments(segments: Segment[]): Segment[] {
   }
 
   return merged;
+}
+
+/**
+ * Factory function to create an active content segment
+ * Represents content to keep (inverse of deleted segments)
+ *
+ * @param startTime - Start time in seconds
+ * @param endTime - End time in seconds
+ * @param clipId - Optional parent clip ID
+ * @returns New Segment instance representing active content
+ */
+export function createContentSegment(
+  startTime: number,
+  endTime: number,
+  clipId?: string
+): Segment {
+  return {
+    id: `content-${startTime}-${endTime}`,
+    clipId: clipId || "",
+    startTime,
+    endTime,
+    duration: endTime - startTime,
+    type: "content",
+    content: "Active",
+    isActive: true, // Active by definition
+    manuallyEdited: false,
+  };
 }
 
 /**
