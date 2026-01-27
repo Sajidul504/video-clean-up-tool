@@ -580,7 +580,9 @@ function App() {
 
   // Handle play/pause
   const handlePlayPause = useCallback((playing: boolean) => {
+    console.log("[App] handlePlayPause called with:", playing, "current isPlaying:", isPlaying);
     setIsPlaying(playing);
+    console.log("[App] setIsPlaying called");
   }, []);
 
   // Handle speed change

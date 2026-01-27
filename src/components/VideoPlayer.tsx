@@ -40,6 +40,24 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const playIntentRef = useRef(false);
+  // Use refs for frequently-changing props to avoid recreating event handlers
+  const currentTimeRef = useRef(currentTime);
+  const removedSegmentsRef = useRef(removedSegments);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+
+  // Update refs when props change
+  useEffect(() => {
+    currentTimeRef.current = currentTime;
+  }, [currentTime]);
+
+  useEffect(() => {
+    removedSegmentsRef.current = removedSegments;
+  }, [removedSegments]);
+
+  useEffect(() => {
+    onTimeUpdateRef.current = onTimeUpdate;
+  }, [onTimeUpdate]);
+
   const [isLoading, setIsLoading] = useState(false);
   const [bufferedRanges, setBufferedRanges] = useState<{ start: number; end: number }[]>([]);
   const [hasError, setHasError] = useState(false);
@@ -75,8 +93,11 @@ export function VideoPlayer({
   // Toggle play/pause
   const togglePlayPause = useCallback(() => {
     const shouldPlay = !isPlaying;
+    console.log("[VideoPlayer] togglePlayPause called:", { isPlaying, shouldPlay });
     playIntentRef.current = shouldPlay;
+    console.log("[VideoPlayer] playIntentRef set to:", playIntentRef.current);
     onPlayPause(shouldPlay);
+    console.log("[VideoPlayer] onPlayPause called with:", shouldPlay);
   }, [isPlaying, onPlayPause]);
 
   // Handle seek
@@ -138,7 +159,12 @@ export function VideoPlayer({
   // Sync video element with props
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video) {
+      console.log("[VideoPlayer] sync useEffect: no video ref");
+      return;
+    }
+
+    console.log("[VideoPlayer] sync useEffect running:", { isPlaying, videoPaused: video.paused, readyState: video.readyState });
 
     // Update time
     if (Math.abs(video.currentTime - originalTime) > 0.1) {
@@ -147,17 +173,24 @@ export function VideoPlayer({
 
     // Sync playIntentRef with isPlaying prop
     playIntentRef.current = isPlaying;
+    console.log("[VideoPlayer] sync useEffect: playIntentRef synced to", playIntentRef.current);
 
     // Update playing state - only play if video has enough data buffered
     if (isPlaying && video.paused) {
+      console.log("[VideoPlayer] sync useEffect: attempting to play, checking readiness...");
       // Check readyState: HAVE_CURRENT_DATA (2) is sufficient for playback
       // HAVE_CURRENT_DATA means current frame is loaded, playback can start
       // Also verify buffered data exists before attempting play
       const hasBufferedData = video.buffered.length > 0;
       const hasEnoughData = video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
 
+      console.log("[VideoPlayer] play checks:", { hasEnoughData, hasBufferedData, readyState: video.readyState, bufferedLength: video.buffered.length });
+
       if (hasEnoughData && hasBufferedData) {
-        video.play().catch((err) => {
+        console.log("[VideoPlayer] calling video.play()...");
+        video.play().then(() => {
+          console.log("[VideoPlayer] video.play() succeeded!");
+        }).catch((err) => {
           console.log("[VideoPlayer] Play failed:", err.name, err.message, "readyState:", video.readyState);
           // Don't clear playIntentRef - keep intent for retry by event handlers
         });
@@ -166,7 +199,10 @@ export function VideoPlayer({
         // Play will be retried by loadedmetadata/canplay event handlers via playIntentRef
       }
     } else if (!isPlaying && !video.paused) {
+      console.log("[VideoPlayer] Pausing video (isPlaying=false, video playing)");
       video.pause();
+    } else {
+      console.log("[VideoPlayer] No action needed:", { isPlaying, videoPaused: video.paused });
     }
 
     // Update playback speed
@@ -174,6 +210,7 @@ export function VideoPlayer({
   }, [originalTime, isPlaying, playbackSpeed]);
 
   // Handle time updates from video element
+  // Use refs to avoid recreating this handler when currentTime/removedSegments change
   const handleTimeUpdate = useCallback(() => {
     if (!videoRef.current) return;
 
@@ -181,7 +218,8 @@ export function VideoPlayer({
 
     // Adjust for removed segments
     let removedOffset = 0;
-    for (const seg of removedSegments) {
+    const removedSegs = removedSegmentsRef.current;
+    for (const seg of removedSegs) {
       if (time < seg.start) {
         break;
       }
@@ -189,10 +227,10 @@ export function VideoPlayer({
     }
 
     const adjustedTime = Math.max(0, time - removedOffset);
-    if (Math.abs(adjustedTime - currentTime) > 0.05) {
-      onTimeUpdate(adjustedTime);
+    if (Math.abs(adjustedTime - currentTimeRef.current) > 0.05) {
+      onTimeUpdateRef.current?.(adjustedTime);
     }
-  }, [currentTime, removedSegments, onTimeUpdate]);
+  }, []); // Empty deps - stable function that reads from refs
 
   // Update buffered ranges
   const handleProgress = useCallback(() => {
@@ -214,20 +252,26 @@ export function VideoPlayer({
 
     const handleLoad = () => {
       // loadedmetadata is handled separately - this is for canplaythrough
+      console.log("[VideoPlayer] canplaythrough event fired");
       setIsLoading(false);
     };
 
     const handleLoadedMetadata = () => {
+      console.log("[VideoPlayer] loadedmetadata event fired, playIntentRef.current:", playIntentRef.current, "video.paused:", video.paused, "readyState:", video.readyState);
       setIsLoading(false);
       // If user tried to play before metadata was loaded, attempt play now
       if (playIntentRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-        video.play().catch((err) => {
+        console.log("[VideoPlayer] loadedmetadata: attempting play (user intended to play)");
+        video.play().then(() => {
+          console.log("[VideoPlayer] loadedmetadata: play succeeded!");
+        }).catch((err) => {
           console.log("[VideoPlayer] Play after loadedmetadata failed:", err.name, err.message);
         });
       }
     };
 
     const handleError = () => {
+      console.log("[VideoPlayer] error event fired");
       setHasError(true);
       setIsLoading(false);
     };
@@ -235,14 +279,19 @@ export function VideoPlayer({
     // Retry play when video becomes ready - handles the case where
     // play was attempted before video was ready
     const handleCanPlay = () => {
+      console.log("[VideoPlayer] canplay event fired, playIntentRef.current:", playIntentRef.current, "video.paused:", video.paused);
       // Retry play if user intends to play but video isn't playing yet
       if (playIntentRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-        video.play().catch((err) => {
+        console.log("[VideoPlayer] canplay: attempting play (user intends to play)");
+        video.play().then(() => {
+          console.log("[VideoPlayer] canplay: play succeeded!");
+        }).catch((err) => {
           console.log("[VideoPlayer] Retry play failed:", err.name, err.message);
         });
       }
     };
 
+    console.log("[VideoPlayer] Setting up video event listeners");
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
     video.addEventListener("canplaythrough", handleLoad);
     video.addEventListener("canplay", handleCanPlay);
@@ -251,6 +300,7 @@ export function VideoPlayer({
     video.addEventListener("progress", handleProgress);
 
     return () => {
+      console.log("[VideoPlayer] Cleaning up video event listeners");
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
       video.removeEventListener("canplaythrough", handleLoad);
       video.removeEventListener("canplay", handleCanPlay);
