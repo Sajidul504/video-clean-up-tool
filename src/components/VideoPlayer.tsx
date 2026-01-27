@@ -126,6 +126,12 @@ export function VideoPlayer({
     [currentTime, effectiveDuration, playbackSpeed, togglePlayPause, handleSeek, handleSpeedChange]
   );
 
+  // Set loading state when video source changes
+  useEffect(() => {
+    setIsLoading(true);
+    setHasError(false);
+  }, [videoSrc]);
+
   // Sync video element with props
   useEffect(() => {
     const video = videoRef.current;
@@ -136,9 +142,18 @@ export function VideoPlayer({
       video.currentTime = originalTime;
     }
 
-    // Update playing state
+    // Update playing state - only play if video has enough data buffered
     if (isPlaying && video.paused) {
-      video.play().catch(console.error);
+      // Check readyState: HAVE_FUTURE_DATA (3) or HAVE_ENOUGH_DATA (4)
+      // Also verify buffered data exists before attempting play
+      const hasBufferedData = video.buffered.length > 0;
+      const hasEnoughData = video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+
+      if (hasEnoughData && hasBufferedData) {
+        video.play().catch((err) => {
+          console.error("Play failed:", err);
+        });
+      }
     } else if (!isPlaying && !video.paused) {
       video.pause();
     }
@@ -196,14 +211,14 @@ export function VideoPlayer({
     };
 
     video.addEventListener("loadedmetadata", handleLoad);
-    video.addEventListener("canplay", handleLoad);
+    video.addEventListener("canplaythrough", handleLoad);
     video.addEventListener("error", handleError);
     video.addEventListener("timeupdate", handleTimeUpdate);
     video.addEventListener("progress", handleProgress);
 
     return () => {
       video.removeEventListener("loadedmetadata", handleLoad);
-      video.removeEventListener("canplay", handleLoad);
+      video.removeEventListener("canplaythrough", handleLoad);
       video.removeEventListener("error", handleError);
       video.removeEventListener("timeupdate", handleTimeUpdate);
       video.removeEventListener("progress", handleProgress);
