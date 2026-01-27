@@ -415,19 +415,9 @@ export function VideoPlayer({
         </button>
 
         {/* Timeline Scrubber */}
-        <div className="flex-1 h-4 flex items-center cursor-pointer group">
-          <input
-            type="range"
-            min={0}
-            max={effectiveDuration}
-            step={0.1}
-            value={currentTime}
-            onChange={(e) => handleSeek(parseFloat(e.target.value))}
-            className="absolute inset-0 w-full opacity-0 cursor-pointer"
-            aria-label="Seek"
-          />
+        <div className="flex-1 h-4 flex items-center cursor-pointer group relative">
           {/* Scrubber track */}
-          <div className="w-full h-1 bg-white/20 rounded-full overflow-hidden">
+          <div className="w-full h-1 bg-white/20 rounded-full overflow-hidden relative">
             {/* Buffered progress */}
             <div
               className="h-full bg-white/40"
@@ -443,6 +433,18 @@ export function VideoPlayer({
           <div
             className="absolute h-3 w-3 bg-primary border-2 border-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-opacity"
             style={{ left: `${scrubberPercentage}%`, transform: "translate(-50%, -50%)" }}
+          />
+          {/* Invisible seek input - only covers the track area */}
+          <input
+            type="range"
+            min={0}
+            max={effectiveDuration}
+            step={0.1}
+            value={currentTime}
+            onChange={(e) => handleSeek(parseFloat(e.target.value))}
+            className="absolute left-0 right-0 opacity-0 cursor-pointer z-10"
+            aria-label="Seek"
+            style={{ height: "16px", top: "50%", transform: "translateY(-50%)" }}
           />
         </div>
 
