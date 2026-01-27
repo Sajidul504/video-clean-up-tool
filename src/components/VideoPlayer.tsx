@@ -39,6 +39,7 @@ export function VideoPlayer({
   onSpeedChange,
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const playIntentRef = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [bufferedRanges, setBufferedRanges] = useState<{ start: number; end: number }[]>([]);
   const [hasError, setHasError] = useState(false);
@@ -73,7 +74,9 @@ export function VideoPlayer({
 
   // Toggle play/pause
   const togglePlayPause = useCallback(() => {
-    onPlayPause(!isPlaying);
+    const shouldPlay = !isPlaying;
+    playIntentRef.current = shouldPlay;
+    onPlayPause(shouldPlay);
   }, [isPlaying, onPlayPause]);
 
   // Handle seek
