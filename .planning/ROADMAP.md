@@ -35,12 +35,12 @@ Decimal phases appear between their surrounding integers in numeric order.
 4. Deleted words show visual indication (strikethrough or gray) but remain recoverable
 5. User can select multiple words and delete them in a single action
 
-**Plans**: TBD
+**Plans**: 3 plans
 
 Plans:
-- [ ] 01-01: Implement word-level transcript editor with span-wrapped words and click-to-delete
-- [ ] 01-02: Add paragraph/segment selection and batch deletion
-- [ ] 01-03: Implement editing mode toggle (word vs paragraph) with visual deletion indication
+- [ ] 01-01-PLAN.md — Implement Zustand store with temporal middleware for state management
+- [ ] 01-02-PLAN.md — Create word-level transcript editor with span-wrapped words and click-to-delete
+- [ ] 01-03-PLAN.md — Add paragraph mode, multi-word selection, and mode toggle
 
 ### Phase 2: Timeline Sync & Preview
 
@@ -139,7 +139,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Transcript Editor | 0/3 | Not started | - |
+| 1. Transcript Editor | 0/3 | Planning complete | - |
 | 2. Timeline Sync & Preview | 0/4 | Not started | - |
 | 3. Undo/Redo | 0/3 | Not started | - |
 | 4. Project Persistence | 0/5 | Not started | - |
