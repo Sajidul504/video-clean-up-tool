@@ -12,7 +12,7 @@ Build a Descript-style video editor where editing text edits video. The journey 
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Transcript Editor** - Word-level text editing that drives video timeline
+- [x] **Phase 1: Transcript Editor** - Word-level text editing that drives video timeline
 - [ ] **Phase 2: Timeline Sync & Preview** - Visual playback synchronization and cut visualization
 - [ ] **Phase 3: Undo/Redo** - Edit history with cross-session persistence
 - [ ] **Phase 4: Project Persistence** - File-based storage with crash recovery
@@ -37,10 +37,12 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 **Plans**: 3 plans
 
+**Completed:** 2026-01-27
+
 Plans:
-- [ ] 01-01-PLAN.md — Implement Zustand store with temporal middleware for state management
-- [ ] 01-02-PLAN.md — Create word-level transcript editor with span-wrapped words and click-to-delete
-- [ ] 01-03-PLAN.md — Add paragraph mode, multi-word selection, and mode toggle
+- [x] 01-01-PLAN.md — Implement Zustand store with temporal middleware for state management
+- [x] 01-02-PLAN.md — Create word-level transcript editor with span-wrapped words and click-to-delete
+- [x] 01-03-PLAN.md — Add paragraph mode, multi-word selection, and mode toggle
 
 ### Phase 2: Timeline Sync & Preview
 
@@ -139,7 +141,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Transcript Editor | 0/3 | Planning complete | - |
+| 1. Transcript Editor | 3/3 | Complete ✓ | 2026-01-27 |
 | 2. Timeline Sync & Preview | 0/4 | Not started | - |
 | 3. Undo/Redo | 0/3 | Not started | - |
 | 4. Project Persistence | 0/5 | Not started | - |

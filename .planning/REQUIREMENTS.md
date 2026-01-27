@@ -9,11 +9,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Transcript Editing
 
-- [ ] **TRAN-01**: User can delete individual words from transcript to remove corresponding video segments
-- [ ] **TRAN-02**: User can delete paragraphs/segments to remove larger chunks of video
-- [ ] **TRAN-03**: User can switch between word-level and paragraph-level editing modes
-- [ ] **TRAN-04**: User can see visual indication of deleted words (strikethrough/gray)
-- [ ] **TRAN-05**: Transcript editor supports multi-word selection and batch deletion
+- [x] **TRAN-01**: User can delete individual words from transcript to remove corresponding video segments
+- [x] **TRAN-02**: User can delete paragraphs/segments to remove larger chunks of video
+- [x] **TRAN-03**: User can switch between word-level and paragraph-level editing modes
+- [x] **TRAN-04**: User can see visual indication of deleted words (strikethrough/gray)
+- [x] **TRAN-05**: Transcript editor supports multi-word selection and batch deletion
 
 ### Project Persistence
 
@@ -109,11 +109,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| TRAN-01 | Phase 1 | Pending |
-| TRAN-02 | Phase 1 | Pending |
-| TRAN-03 | Phase 1 | Pending |
-| TRAN-04 | Phase 1 | Pending |
-| TRAN-05 | Phase 1 | Pending |
+| TRAN-01 | Phase 1 | Complete |
+| TRAN-02 | Phase 1 | Complete |
+| TRAN-03 | Phase 1 | Complete |
+| TRAN-04 | Phase 1 | Complete |
+| TRAN-05 | Phase 1 | Complete |
 | PERS-01 | Phase 4 | Pending |
 | PERS-02 | Phase 4 | Pending |
 | PERS-03 | Phase 4 | Pending |
@@ -143,4 +143,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2025-01-27*
-*Last updated: 2025-01-27 after initial definition*
+*Last updated: 2026-01-27 - Phase 1 (TRAN-01 through TRAN-05) complete*
