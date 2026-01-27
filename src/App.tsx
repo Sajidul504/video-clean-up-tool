@@ -281,14 +281,78 @@ function App() {
     return cuts;
   }, [transcriptWords, deletedWordIds]);
 
-  // Merge analysis segments with transcript cuts
+  // Generate inverse (active) segments that fill gaps between deleted segments
+  const activeContentSegments = useMemo(() => {
+    const activeSegs: Segment[] = [];
+
+    // Combine all deleted segments (analysis segments that are inactive + transcript cuts)
+    const deletedSegments: Segment[] = [];
+
+    // Add inactive analysis segments
+    const analysisSegments = clips.length > 1
+      ? allSegments
+      : (analysis.segments.length > 0 ? analysis.segments : segments);
+
+    for (const seg of analysisSegments) {
+      if (!seg.isActive) {
+        deletedSegments.push(seg);
+      }
+    }
+
+    // Add all transcript cuts (they're always inactive)
+    deletedSegments.push(...transcriptCuts);
+
+    // Sort deleted segments by start time
+    const sortedDeleted = deletedSegments.sort((a, b) => a.startTime - b.startTime);
+
+    let currentTime = 0;
+    const videoDuration = duration;
+
+    for (const deleted of sortedDeleted) {
+      // Add active segment from currentTime to deleted.start (if there's a gap)
+      if (deleted.startTime > currentTime) {
+        activeSegs.push({
+          id: `active-${currentTime}-${deleted.startTime}`,
+          type: 'content',
+          startTime: currentTime,
+          endTime: deleted.startTime,
+          duration: deleted.startTime - currentTime,
+          isActive: true,
+          content: 'Active',
+          manuallyEdited: false,
+          clipId: activeClipId || '',
+        });
+      }
+      // Move current time past this deleted segment
+      currentTime = Math.max(currentTime, deleted.endTime);
+    }
+
+    // Add final active segment if there's time remaining
+    if (currentTime < videoDuration) {
+      activeSegs.push({
+        id: `active-${currentTime}-${videoDuration}`,
+        type: 'content',
+        startTime: currentTime,
+        endTime: videoDuration,
+        duration: videoDuration - currentTime,
+        isActive: true,
+        content: 'Active',
+        manuallyEdited: false,
+        clipId: activeClipId || '',
+      });
+    }
+
+    return activeSegs;
+  }, [transcriptCuts, duration, activeClipId, clips.length, allSegments, analysis.segments, segments]);
+
+  // Merge analysis segments with transcript cuts and active content segments
   const effectiveSegments = useMemo(() => {
     const analysisSegments = clips.length > 1
       ? allSegments
       : (analysis.segments.length > 0 ? analysis.segments : segments);
 
-    // Combine and merge overlapping segments
-    const all = [...analysisSegments, ...transcriptCuts];
+    // Combine active content segments, analysis segments, and transcript cuts
+    const all = [...activeContentSegments, ...analysisSegments, ...transcriptCuts];
 
     // Sort by start time
     all.sort((a, b) => a.startTime - b.startTime);
@@ -313,7 +377,7 @@ function App() {
     }
 
     return merged;
-  }, [clips.length, allSegments, analysis.segments, segments, transcriptCuts]);
+  }, [clips.length, allSegments, analysis.segments, segments, transcriptCuts, activeContentSegments]);
 
   // Get removed segments for playback skipping
   const removedSegments = useMemo(

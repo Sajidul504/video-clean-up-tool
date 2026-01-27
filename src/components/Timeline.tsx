@@ -167,6 +167,9 @@ export function Timeline({
     if (segment.type === "filler_word" && segment.content) {
       return segment.content;
     }
+    if (segment.type === "content") {
+      return "";
+    }
     return segment.type === "silence" ? "silence" : "segment";
   };
 
