@@ -1,0 +1,146 @@
+# Roadmap: Local-First Text-Based Video Editor
+
+## Overview
+
+Build a Descript-style video editor where editing text edits video. The journey starts with the core transcript editor (the defining feature), adds timeline synchronization for visual feedback, implements undo/redo for safe editing, establishes project persistence with crash recovery, and completes with export to deliver the final edited video. Each phase builds on the previous: transcript edits drive timeline updates, undo protects those edits, persistence saves them, and export renders the result.
+
+## Phases
+
+**Phase Numbering:**
+- Integer phases (1, 2, 3): Planned milestone work
+- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+
+Decimal phases appear between their surrounding integers in numeric order.
+
+- [ ] **Phase 1: Transcript Editor** - Word-level text editing that drives video timeline
+- [ ] **Phase 2: Timeline Sync & Preview** - Visual playback synchronization and cut visualization
+- [ ] **Phase 3: Undo/Redo** - Edit history with cross-session persistence
+- [ ] **Phase 4: Project Persistence** - File-based storage with crash recovery
+- [ ] **Phase 5: Export** - Render final video with transcript cuts applied
+
+## Phase Details
+
+### Phase 1: Transcript Editor
+
+**Goal**: Users can edit the transcript to remove video segments (text as source of truth)
+
+**Depends on**: Nothing (validated transcription exists)
+
+**Requirements**: TRAN-01, TRAN-02, TRAN-03, TRAN-04, TRAN-05
+
+**Success Criteria** (what must be TRUE):
+1. User can delete individual words from transcript and those video segments are marked for removal
+2. User can delete entire paragraphs/sentences to remove larger video sections
+3. User can switch between word-level editing mode and paragraph-level editing mode
+4. Deleted words show visual indication (strikethrough or gray) but remain recoverable
+5. User can select multiple words and delete them in a single action
+
+**Plans**: TBD
+
+Plans:
+- [ ] 01-01: Implement word-level transcript editor with span-wrapped words and click-to-delete
+- [ ] 01-02: Add paragraph/segment selection and batch deletion
+- [ ] 01-03: Implement editing mode toggle (word vs paragraph) with visual deletion indication
+
+### Phase 2: Timeline Sync & Preview
+
+**Goal**: Video playback and timeline visualize transcript edits in real-time
+
+**Depends on**: Phase 1 (transcript edits produce timeline changes)
+
+**Requirements**: TIME-01, TIME-02, TIME-03, TIME-04, TIME-05, EXPT-05
+
+**Success Criteria** (what must be TRUE):
+1. Clicking any word in transcript seeks video player to that timestamp
+2. Video playback highlights current word in transcript during playback
+3. Timeline canvas visually distinguishes cut segments from active video
+4. Edits in transcript immediately reflect on timeline (bidirectional sync)
+5. User can play edited video in preview mode to see cuts before exporting
+
+**Plans**: TBD
+
+Plans:
+- [ ] 02-01: Implement click-to-seek from transcript to video player
+- [ ] 02-02: Add word highlighting sync during video playback
+- [ ] 02-03: Update timeline canvas to visualize cut segments from transcript state
+- [ ] 02-04: Implement preview mode that plays video respecting transcript cuts
+
+### Phase 3: Undo/Redo
+
+**Goal**: Users can reverse and restore any transcript edit
+
+**Depends on**: Phase 1 (edits to undo), Phase 2 (more edit types to handle)
+
+**Requirements**: UNDO-01, UNDO-02, UNDO-03
+
+**Success Criteria** (what must be TRUE):
+1. User can press Cmd+Z to undo the last transcript edit
+2. User can press Cmd+Shift+Z to redo previously undone edits
+3. Undo/redo history persists across app restarts (reopening project restores undo stack)
+
+**Plans**: TBD
+
+Plans:
+- [ ] 03-01: Implement session-based undo/redo using Immer patches
+- [ ] 03-02: Serialize undo stack to project file for cross-session persistence
+- [ ] 03-03: Add keyboard shortcuts (Cmd+Z, Cmd+Shift+Z) and UI controls
+
+### Phase 4: Project Persistence
+
+**Goal**: Users can save, load, and recover projects with all edits intact
+
+**Depends on**: Phase 3 (undo stack must be serialized)
+
+**Requirements**: PERS-01, PERS-02, PERS-03, PERS-04, PERS-05, PERS-06, RECV-01, RECV-02
+
+**Success Criteria** (what must be TRUE):
+1. User can save project to file via menu or keyboard shortcut
+2. User can open existing project and resume exactly where they left off
+3. Project files use JSON format with atomic writes (no corruption on crash)
+4. User can create new project with name and description
+5. Recent projects list shows previously opened projects for quick access
+6. App detects crash on startup and offers recovered project version
+
+**Plans**: TBD
+
+Plans:
+- [ ] 04-01: Implement atomic project file save/load with Rust service
+- [ ] 04-02: Create project file format (project.json, transcript.json, edits.json)
+- [ ] 04-03: Add new project creation with metadata (name, description)
+- [ ] 04-04: Implement recent projects list and file menu integration
+- [ ] 04-05: Add autosave files and crash recovery detection on startup
+
+### Phase 5: Export
+
+**Goal**: Users can render the final edited video with all transcript cuts applied
+
+**Depends on**: Phase 2 (derived timeline segments), Phase 4 (export settings persistence)
+
+**Requirements**: EXPT-01, EXPT-02, EXPT-03, EXPT-04
+
+**Success Criteria** (what must be TRUE):
+1. User can render final video with all cut segments removed
+2. User can select export preset (1080p, 2K, 4K) before rendering
+3. Export shows real-time progress indicator with time estimate
+4. User can cancel export while in progress
+
+**Plans**: TBD
+
+Plans:
+- [ ] 05-01: Implement FFmpeg segment stitching with cut removal
+- [ ] 05-02: Add export settings dialog (resolution preset selection)
+- [ ] 05-03: Create export progress UI with time estimate and cancellation
+- [ ] 05-04: Wire export command to UI with error handling
+
+## Progress
+
+**Execution Order:**
+Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 1. Transcript Editor | 0/3 | Not started | - |
+| 2. Timeline Sync & Preview | 0/4 | Not started | - |
+| 3. Undo/Redo | 0/3 | Not started | - |
+| 4. Project Persistence | 0/5 | Not started | - |
+| 5. Export | 0/4 | Not started | - |
