@@ -9,7 +9,6 @@
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Play, Pause, Volume2, Maximize, Loader2, AlertCircle } from "lucide-react";
-import { Tooltip } from "./ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
 
@@ -389,15 +388,14 @@ export function VideoPlayer({
         )}
       >
         {/* Play/Pause Button */}
-        <Tooltip content={isPlaying ? "Pause (Space)" : "Play (Space)"}>
-          <button
-            onClick={togglePlayPause}
-            className="flex items-center justify-center w-10 h-10 bg-white text-black rounded-lg hover:bg-white/90 transition-colors"
-            aria-label={isPlaying ? "Pause" : "Play"}
-          >
-            {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
-          </button>
-        </Tooltip>
+        <button
+          onClick={togglePlayPause}
+          title={isPlaying ? "Pause (Space)" : "Play (Space)"}
+          className="flex items-center justify-center w-10 h-10 bg-white text-black rounded-lg hover:bg-white/90 transition-colors"
+          aria-label={isPlaying ? "Pause" : "Play"}
+        >
+          {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
+        </button>
 
         {/* Timeline Scrubber */}
         <div className="flex-1 h-4 flex items-center cursor-pointer group">
@@ -450,28 +448,29 @@ export function VideoPlayer({
         </select>
 
         {/* Volume Control (placeholder) */}
-        <Tooltip content="Volume">
-          <button className="flex items-center justify-center w-8 h-8 rounded hover:bg-white/10 transition-colors text-white">
-            <Volume2 className="w-4 h-4" />
-          </button>
-        </Tooltip>
+        <button
+          title="Volume"
+          className="flex items-center justify-center w-8 h-8 rounded hover:bg-white/10 transition-colors text-white"
+          aria-label="Volume"
+        >
+          <Volume2 className="w-4 h-4" />
+        </button>
 
         {/* Fullscreen Button */}
-        <Tooltip content="Fullscreen">
-          <button
-            onClick={() => {
-              if (document.fullscreenElement) {
-                document.exitFullscreen();
-              } else if (videoRef.current) {
-                videoRef.current.requestFullscreen();
-              }
-            }}
-            className="flex items-center justify-center w-8 h-8 rounded hover:bg-white/10 transition-colors text-white"
-            aria-label="Fullscreen"
-          >
-            <Maximize className="w-4 h-4" />
-          </button>
-        </Tooltip>
+        <button
+          onClick={() => {
+            if (document.fullscreenElement) {
+              document.exitFullscreen();
+            } else if (videoRef.current) {
+              videoRef.current.requestFullscreen();
+            }
+          }}
+          title="Fullscreen"
+          className="flex items-center justify-center w-8 h-8 rounded hover:bg-white/10 transition-colors text-white"
+          aria-label="Fullscreen"
+        >
+          <Maximize className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );
