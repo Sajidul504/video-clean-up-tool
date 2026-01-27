@@ -408,6 +408,17 @@ export function VideoPlayer({
 
         {/* Timeline Scrubber */}
         <div className="flex-1 h-4 flex items-center cursor-pointer group relative">
+          {/* Invisible seek input - covers entire scrubber area for dragging */}
+          <input
+            type="range"
+            min={0}
+            max={effectiveDuration}
+            step={0.1}
+            value={currentTime}
+            onChange={(e) => handleSeek(parseFloat(e.target.value))}
+            className="absolute inset-0 opacity-0 cursor-pointer z-30"
+            aria-label="Seek"
+          />
           {/* Scrubber track */}
           <div className="w-full h-1 bg-white/20 rounded-full overflow-hidden relative">
             {/* Buffered progress */}
@@ -421,25 +432,13 @@ export function VideoPlayer({
               style={{ width: `${scrubberPercentage}%`, transform: "translateY(-50%)" }}
             />
           </div>
-          {/* Scrubber thumb - visible on hover or when playing */}
+          {/* Scrubber thumb - visible on hover or when playing, centered vertically */}
           <div
             className={cn(
-              "absolute h-3 w-3 bg-primary border-2 border-white rounded-full shadow-lg transition-opacity",
+              "absolute top-1/2 h-3 w-3 bg-primary border-2 border-white rounded-full shadow-lg transition-opacity pointer-events-none",
               showControls || isPlaying ? "opacity-100" : "opacity-0"
             )}
-            style={{ left: `${scrubberPercentage}%`, transform: "translate(-50%, -50%)", zIndex: 20 }}
-          />
-          {/* Invisible seek input - only covers the track area */}
-          <input
-            type="range"
-            min={0}
-            max={effectiveDuration}
-            step={0.1}
-            value={currentTime}
-            onChange={(e) => handleSeek(parseFloat(e.target.value))}
-            className="absolute left-0 right-0 opacity-0 cursor-pointer z-10"
-            aria-label="Seek"
-            style={{ height: "16px", top: "50%", transform: "translateY(-50%)" }}
+            style={{ left: `${scrubberPercentage}%`, transform: "translate(-50%, -50%)" }}
           />
         </div>
 
