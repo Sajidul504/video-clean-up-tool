@@ -8,19 +8,23 @@
 
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { Video, Upload } from "lucide-react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { TopBar } from "./components/TopBar";
 import { VideoPlayer } from "./components/VideoPlayer";
 import { Timeline } from "./components/Timeline";
 import { ClipsPanel } from "./components/ClipsPanel";
 import { AIToolsPanel } from "./components/AIToolsPanel";
-import { TranscriptPanel } from "./components/TranscriptPanel";
+import { TranscriptEditor } from "./components/TranscriptEditor";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { TranscriptionProgressModal } from "./components/TranscriptionProgressModal";
 import { Toaster } from "./components/ui/toaster";
 import { getVideoMetadata, extractFrame, generateWaveformAsync, base64ToDataUrl } from "./services";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useTranscription } from "./hooks/useTranscription";
 import { useProjectTimeline, projectToClipTime } from "./hooks/useProjectTimeline";
 import { useTauriEvent } from "./hooks/useTauriEvent";
+import { useTranscriptStore } from "./store/transcriptStore";
 import { createVideoClip } from "./models/VideoClip";
 import type { VideoClip, Segment } from "./types";
 import type { TranscriptionWord } from "./types/transcript";
@@ -50,16 +54,35 @@ function App() {
   // Panel visibility state
   const [leftPanelVisible, setLeftPanelVisible] = useState(true);
   const [rightPanelVisible, setRightPanelVisible] = useState(true);
-  const [leftPanelMode] = useState<"clips" | "transcript">("transcript");
+  const [leftPanelMode, setLeftPanelMode] = useState<"clips" | "transcript">("transcript");
+
+  // Switch to clips mode
+  const handleSwitchToClips = useCallback(() => {
+    setLeftPanelMode("clips");
+  }, []);
+
+  // Switch to transcript mode
+  const handleSwitchToTranscript = useCallback(() => {
+    setLeftPanelMode("transcript");
+  }, []);
 
   // Settings dialog state
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Transcription progress modal state
+  const [transcriptionModalOpen, setTranscriptionModalOpen] = useState(false);
+  const [transcribingClipId, setTranscribingClipId] = useState<string | null>(null);
 
   // Analysis state
   const { state: analysis, analyzeVideo, reset: resetAnalysis } = useAnalysis();
 
   // Transcription state
   const { transcribeVideo } = useTranscription();
+
+  // Transcript store for editing
+  const setTranscript = useTranscriptStore((state) => state.setTranscript);
+  const deletedWordIds = useTranscriptStore((state) => state.deletedWordIds);
+  const transcriptWords = useTranscriptStore((state) => state.words);
 
   // Project timeline (multi-clip)
   const {
@@ -80,8 +103,18 @@ function App() {
     full_text: string;
   }>("transcription-complete", {
     onEvent: (data) => {
-      setClips((prev) =>
-        prev.map((clip) =>
+      console.log('[App] transcription-complete event:', {
+        clip_id: data.clip_id,
+        word_count: data.words.length,
+        full_text: data.full_text,
+      });
+      setClips((prev) => {
+        const matchingClips = prev.filter(c => c.id === data.clip_id);
+        if (matchingClips.length === 0) {
+          console.warn('[App] No matching clip for transcription event:', data.clip_id);
+          console.log('[App] Available clips:', prev.map(c => c.id));
+        }
+        return prev.map((clip) =>
           clip.id === data.clip_id
             ? {
                 ...clip,
@@ -92,10 +125,93 @@ function App() {
                 transcriptStatus: "completed",
               }
             : clip
-        )
-      );
+        );
+      });
+      // Close the modal when transcription completes
+      setTranscriptionModalOpen(false);
+      setTranscribingClipId(null);
     },
   });
+
+  // Listen for transcription progress to show modal
+  useTauriEvent<{
+    clip_id: string;
+    progress: number;
+    stage: string;
+  }>("transcription-progress", {
+    onEvent: (data) => {
+      // Show modal when transcription starts
+      if (!transcriptionModalOpen) {
+        setTranscriptionModalOpen(true);
+        setTranscribingClipId(data.clip_id);
+      }
+    },
+  });
+
+  // Listen for transcription errors to close modal and show error
+  useTauriEvent<{
+    clip_id: string;
+    error: string;
+  }>("transcription-error", {
+    onEvent: (data) => {
+      console.error('[App] Transcription error:', data.error);
+      setTranscriptionModalOpen(false);
+      setTranscribingClipId(null);
+    },
+  });
+
+  // Sync all clip transcripts to the store for TranscriptEditor
+  useEffect(() => {
+    // Gather all words from all clips with their clip info
+    const allWords: TranscriptionWord[] = [];
+
+    for (const clip of clips) {
+      if (clip.transcript?.words) {
+        // Add clip ID to each word for grouping in TranscriptEditor
+        // Convert snake_case to camelCase for TypeScript compatibility
+        const wordsWithClipId = clip.transcript.words.map((word, idx) => ({
+          id: `${clip.id}-${idx}`, // Format: {clipId}-{wordIndex}
+          word: word.word,
+          startTime: (word as any).start_time ?? word.startTime ?? 0,
+          endTime: (word as any).end_time ?? word.endTime ?? 0,
+          confidence: word.confidence,
+        }));
+
+        allWords.push(...wordsWithClipId);
+      }
+    }
+
+    // Create paragraphs from clips (one paragraph per clip)
+    const paragraphs = clips
+      .filter(c => c.transcript?.words && c.transcript.words.length > 0)
+      .map((clip) => {
+        const wordIds = clip.transcript!.words.map((_, idx) => `${clip.id}-${idx}`);
+        const paragraphWords = allWords.filter(w => wordIds.includes(w.id));
+
+        // Calculate start/end times from words
+        const startTime = paragraphWords.length > 0
+          ? Math.min(...paragraphWords.map(w => w.startTime))
+          : 0;
+        const endTime = paragraphWords.length > 0
+          ? Math.max(...paragraphWords.map(w => w.endTime))
+          : 0;
+
+        // Combine text from words
+        const text = paragraphWords.map(w => w.word).join(' ');
+
+        return {
+          id: clip.id,
+          clipId: clip.id,
+          wordIds,
+          startTime,
+          endTime,
+          text,
+        };
+      });
+
+    // Update the store
+    setTranscript(allWords, paragraphs);
+  }, [clips, setTranscript]);
 
   // Get active clip
   const activeClip = useMemo(
@@ -112,10 +228,92 @@ function App() {
   // Current video duration (single clip or total project duration)
   const duration = clips.length > 1 ? totalDuration : (activeClip?.duration || 0);
 
-  // Use segments from analysis if available, otherwise use manual segments
-  const effectiveSegments = clips.length > 1
-    ? allSegments // Multi-clip: use all segments with adjusted times
-    : (analysis.segments.length > 0 ? analysis.segments : segments); // Single clip: use clip-specific segments
+  // Create segments from deleted transcript words
+  const transcriptCuts = useMemo(() => {
+    const cuts: Segment[] = [];
+    let currentCutStart: number | null = null;
+    let currentCutEnd: number | null = null;
+
+    // Sort words by start time to process in order
+    const sortedDeletedWords = transcriptWords
+      .filter((w) => deletedWordIds.has(w.id))
+      .sort((a, b) => a.startTime - b.startTime);
+
+    for (const word of sortedDeletedWords) {
+      // Merge adjacent or nearby deleted words into continuous segments
+      if (currentCutStart === null) {
+        currentCutStart = word.startTime;
+        currentCutEnd = word.endTime;
+      } else if (currentCutEnd !== null && word.startTime <= currentCutEnd + 0.3) {
+        // Merge if gap is less than 300ms (continuous speech)
+        currentCutEnd = Math.max(currentCutEnd, word.endTime);
+      } else {
+        // Create segment for the completed cut
+        if (currentCutStart !== null && currentCutEnd !== null) {
+          cuts.push({
+            id: `transcript-cut-${currentCutStart}`,
+            type: "transcript_cut",
+            startTime: currentCutStart,
+            endTime: currentCutEnd,
+            isActive: false, // Deleted means inactive
+            content: "Deleted",
+            manuallyEdited: true,
+          });
+        }
+        currentCutStart = word.startTime;
+        currentCutEnd = word.endTime;
+      }
+    }
+
+    // Don't forget the last cut
+    if (currentCutStart !== null && currentCutEnd !== null) {
+      cuts.push({
+        id: `transcript-cut-${currentCutStart}`,
+        type: "transcript_cut",
+        startTime: currentCutStart,
+        endTime: currentCutEnd,
+        isActive: false,
+        content: "Deleted",
+        manuallyEdited: true,
+      });
+    }
+
+    return cuts;
+  }, [transcriptWords, deletedWordIds]);
+
+  // Merge analysis segments with transcript cuts
+  const effectiveSegments = useMemo(() => {
+    const analysisSegments = clips.length > 1
+      ? allSegments
+      : (analysis.segments.length > 0 ? analysis.segments : segments);
+
+    // Combine and merge overlapping segments
+    const all = [...analysisSegments, ...transcriptCuts];
+
+    // Sort by start time
+    all.sort((a, b) => a.startTime - b.startTime);
+
+    // Merge overlapping segments
+    const merged: Segment[] = [];
+    for (const seg of all) {
+      const last = merged[merged.length - 1];
+      if (!last || seg.startTime > last.endTime) {
+        merged.push({ ...seg });
+      } else {
+        // Overlapping - merge end times
+        last.endTime = Math.max(last.endTime, seg.endTime);
+        // If either is inactive, the merged segment is inactive
+        if (!seg.isActive || !last.isActive) {
+          last.isActive = false;
+          last.type = seg.type === "transcript_cut" || last.type === "transcript_cut"
+            ? "transcript_cut"
+            : last.type;
+        }
+      }
+    }
+
+    return merged;
+  }, [clips.length, allSegments, analysis.segments, segments, transcriptCuts]);
 
   // Get removed segments for playback skipping
   const removedSegments = useMemo(
@@ -184,20 +382,27 @@ function App() {
         transcriptStatus: "none",
       };
 
-      setClips((prev) => [...prev, newClip]);
+      setClips((prev) => {
+        const updated = [...prev, newClip];
 
-      // Auto-select if it's the first clip
-      if (clips.length === 0) {
-        setActiveClipId(newClip.id);
+        console.log('[App] New clip added:', { id: newClip.id, name: newClip.name, filePath });
 
-        // Auto-start transcription and waveform generation
+        // Auto-start transcription for the new clip
+        console.log('[App] Starting transcription for clip:', newClip.id);
         transcribeVideo(filePath, newClip.id);
-        generateWaveformAsync(filePath, 10);
-      }
+
+        // Auto-select if it's the first clip
+        if (updated.length === 1) {
+          setActiveClipId(newClip.id);
+          generateWaveformAsync(filePath, 10);
+        }
+
+        return updated;
+      });
     } catch (error) {
       console.error("Failed to add clip:", error);
     }
-  }, [clips.length, transcribeVideo]);
+  }, [transcribeVideo]);
 
   // Handle clip removal
   const handleClipRemove = useCallback((clipId: string) => {
@@ -239,7 +444,23 @@ function App() {
     });
   }, []);
 
-  // Handle timeline seek
+  // Convert original video time to effective time (accounting for removed segments)
+  // This is needed when seeking from transcript, as word timestamps are in the original timeline
+  const convertToEffectiveTime = useCallback((originalTime: number): number => {
+    let removedOffset = 0;
+    for (const seg of removedSegments) {
+      if (originalTime > seg.end) {
+        // Entire removed segment is before this time
+        removedOffset += seg.end - seg.start;
+      } else if (originalTime > seg.start) {
+        // Time is within a removed segment - seek to segment start (in effective time)
+        return seg.start - removedOffset;
+      }
+    }
+    return originalTime - removedOffset;
+  }, [removedSegments]);
+
+  // Handle timeline seek (assumes time is already in effective timeline)
   const handleSeek = useCallback((time: number) => {
     setCurrentTime(time);
 
@@ -251,6 +472,12 @@ function App() {
       }
     }
   }, [clips.length, clipBoundaries, activeClipId]);
+
+  // Handle seek from transcript (time is in original timeline)
+  const handleTranscriptSeek = useCallback((originalTime: number) => {
+    const effectiveTime = convertToEffectiveTime(originalTime);
+    handleSeek(effectiveTime);
+  }, [convertToEffectiveTime, handleSeek]);
 
   // Handle play/pause
   const handlePlayPause = useCallback((playing: boolean) => {
@@ -281,24 +508,6 @@ function App() {
     );
   }, []);
 
-  // Handle transcript word click
-  const handleWordClick = useCallback((word: TranscriptionWord & { clipId?: string }) => {
-    // If word has clipId, switch to that clip and seek
-    if (word.clipId && clips.length > 1) {
-      setActiveClipId(word.clipId);
-      const clip = clips.find((c) => c.id === word.clipId);
-      if (clip) {
-        // Calculate project time for this word
-        const clipBoundary = clipBoundaries.find((b) => b.clipId === word.clipId);
-        if (clipBoundary) {
-          handleSeek(clipBoundary.projectTime + word.startTime);
-          return;
-        }
-      }
-    }
-    handleSeek(word.startTime);
-  }, [clips.length, clips, clipBoundaries, handleSeek]);
-
   // Handle export
   const handleExport = useCallback(() => {
     // TODO: Implement export functionality
@@ -306,9 +515,24 @@ function App() {
   }, []);
 
   // Handle import video button click
-  const handleImportVideo = useCallback(() => {
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement | null;
-    input?.click();
+  const handleImportVideo = useCallback(async () => {
+    try {
+      const selected = await open({
+        multiple: false,
+        filters: [
+          {
+            name: 'Video',
+            extensions: ['mp4', 'mov', 'avi', 'mkv', 'webm']
+          }
+        ]
+      });
+
+      if (selected && typeof selected === 'string') {
+        await handleClipAdd(selected);
+      }
+    } catch (error) {
+      console.error('Failed to open file dialog:', error);
+    }
   }, []);
 
   // Get video source for player (in multi-clip mode, use the clip at current time)
@@ -319,22 +543,19 @@ function App() {
 
     if (!clipToPlay) return null;
 
+    // Convert file path to Tauri-compatible URL
+    const src = convertFileSrc(clipToPlay.filePath);
+
     // Calculate clip-local time
     if (clips.length > 1 && clipToPlay.id !== activeClipId) {
       const clipBoundary = clipBoundaries.find((b) => b.clipId === clipToPlay.id);
       if (clipBoundary) {
         const clipTime = currentTime - clipBoundary.projectTime;
-        return {
-          src: `file://${clipToPlay.filePath}`,
-          clipTime,
-        };
+        return { src, clipTime };
       }
     }
 
-    return {
-      src: `file://${clipToPlay.filePath}`,
-      clipTime: currentTime,
-    };
+    return { src, clipTime: currentTime };
   }, [clips, activeClip, currentClipInProject, activeClipId, clipBoundaries, currentTime]);
 
   return (
@@ -355,18 +576,28 @@ function App() {
 
       {/* Main Content Area */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left Panel - Transcript (with clips accessible via mode toggle) */}
+        {/* Left Panel - Transcript Editor or Clips Panel */}
         {leftPanelVisible && (
-          <TranscriptPanel
-            clips={clips}
-            segments={effectiveSegments}
-            currentTime={currentTime}
-            onWordClick={handleWordClick}
-            onSegmentToggle={handleSegmentToggle}
-            isVisible={leftPanelVisible}
-            activeClipId={activeClipId}
-            onImportVideo={handleImportVideo}
-          />
+          <>
+            {leftPanelMode === "transcript" ? (
+              <TranscriptEditor
+                onSwitchToClips={handleSwitchToClips}
+                currentTime={currentTime}
+                onSeek={handleTranscriptSeek}
+              />
+            ) : (
+              <ClipsPanel
+                clips={clips}
+                activeClipId={activeClipId}
+                onClipSelect={handleClipSelect}
+                onClipAdd={handleClipAdd}
+                onClipRemove={handleClipRemove}
+                onClipReorder={handleClipReorder}
+                isVisible={true}
+                onSwitchToTranscript={handleSwitchToTranscript}
+              />
+            )}
+          </>
         )}
 
         {/* Center - Video Player */}
@@ -392,32 +623,13 @@ function App() {
                 Import a video to get started with automatic transcription
               </p>
               <button
-                onClick={() => {
-                  // Trigger file import
-                  const input = document.querySelector('input[type="file"]') as HTMLInputElement | null;
-                  input?.click();
-                }}
+                onClick={handleImportVideo}
                 className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
                 type="button"
               >
                 <Upload className="w-4 h-4" />
                 <span>Import Video</span>
               </button>
-            </div>
-          )}
-
-          {/* Clips panel overlay (when needed) */}
-          {leftPanelVisible && leftPanelMode === "clips" && (
-            <div className="absolute top-4 left-4 bg-card/95 backdrop-blur border border-border rounded-lg p-4 max-w-xs">
-              <ClipsPanel
-                clips={clips}
-                activeClipId={activeClipId}
-                onClipSelect={handleClipSelect}
-                onClipAdd={handleClipAdd}
-                onClipRemove={handleClipRemove}
-                onClipReorder={handleClipReorder}
-                isVisible={true}
-              />
             </div>
           )}
         </div>
@@ -461,27 +673,15 @@ function App() {
         onClose={() => setSettingsOpen(false)}
       />
 
+      {/* Transcription Progress Modal */}
+      <TranscriptionProgressModal
+        open={transcriptionModalOpen}
+        onOpenChange={setTranscriptionModalOpen}
+        clipId={transcribingClipId}
+      />
+
       {/* Toast Notifications */}
       <Toaster />
-
-      {/* Hidden file input for video import */}
-      <input
-        type="file"
-        accept="video/mp4,video/x-m4v,video/*"
-        className="hidden"
-        ref={(input) => {
-          if (input && !input.dataset.initialized) {
-            input.dataset.initialized = "true";
-            input.addEventListener("change", (e: Event) => {
-              const target = e.target as HTMLInputElement;
-              const file = target.files?.[0];
-              if (file) {
-                handleClipAdd((file as any).path);
-              }
-            });
-          }
-        }}
-      />
     </div>
   );
 }
