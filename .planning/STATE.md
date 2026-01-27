@@ -85,6 +85,12 @@ Recent decisions affecting current work:
 - Added brightness-125/saturate-110 filters for additional hover feedback
 - Added subtle vertical scale (scaleY 1.15) for depth perception
 
+**From 02-08 (Video Playback Race Condition Fix):**
+- Use playIntentRef pattern to track user intent independently from isPlaying prop state
+- Event-driven retry: loadedmetadata and canplay handlers attempt play when video becomes ready
+- Removed isPlaying from video events useEffect dependency to prevent listener detach/reattach cycle
+- Sync playIntentRef in both togglePlayPause (user action) and sync useEffect (prop changes)
+
 **From 02-09 (Within-Segment Timestamp Fix):**
 - Fixed convertToEffectiveTime to compute offsetBeforeThisSegment for proper conversion
 - When timestamp falls within a removed segment, iterate all prior segments to compute correct offset
