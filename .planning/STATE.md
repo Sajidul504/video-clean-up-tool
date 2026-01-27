@@ -10,28 +10,28 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 2 of 5 (Timeline Synchronization)
-Plan: 5 of 5 in current phase (Gap Closure)
+Plan: 4 of 5 in current phase (Gap Closure)
 Status: Gap closure in progress
-Last activity: 2026-01-27 — Fixed tiny timeline segments visibility
+Last activity: 2026-01-27 — Fixed scrubber position from transcript seeks
 
 Progress: [██████████] 100% (Phase 1) | [████████░] 80% (Phase 2)
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 5
+- Total plans completed: 6
 - Average duration: 3min
-- Total execution time: 0.25 hours
+- Total execution time: 0.33 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 1. Transcript Editor | 3/3 | 15min | 5min |
-| 2. Timeline Synchronization | 2/5 | 2min | 1min |
+| 2. Timeline Synchronization | 3/5 | 3min | 1min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (5min), 01-02 (1min), 01-03 (9min), 02-03 (1min), 02-05 (1min)
+- Last 5 plans: 01-01 (5min), 01-02 (1min), 01-03 (9min), 02-03 (1min), 02-04 (1min)
 - Trend: Stable
 
 *Updated after each plan completion*
@@ -67,6 +67,11 @@ Recent decisions affecting current work:
 - Verify buffered.length > 0 to ensure data exists before playback
 - Reset isLoading=true when videoSrc changes via useEffect
 
+**From 02-04 (Scrubber Position Fix):**
+- Created separate handleTranscriptSeek handler for explicit original-to-effective timeline conversion
+- convertToEffectiveTime subtracts removed segment durations from original timestamps
+- When seeking within a deleted segment, seek goes to segment start in effective time
+
 **From 02-05 (Tiny Timeline Segments):**
 - 4px minimum width for all timeline segments ensures visibility
 - 20px hover expansion provides comfortable click target without excessive overlap
@@ -79,10 +84,10 @@ None yet.
 ### Blockers/Concerns
 
 From Phase 2 UAT (02-timeline-sync-UAT.md):
-- Timeline scrubber position incorrect when clicking from transcript - missing original-to-effective timeline conversion
+- All UAT issues addressed for timeline synchronization
 
 ## Session Continuity
 
 Last session: 2026-01-27
-Stopped at: Completed 02-05-PLAN.md (Tiny timeline segments fix)
+Stopped at: Completed 02-04-PLAN.md (Scrubber position fix)
 Resume file: None
