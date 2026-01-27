@@ -705,6 +705,7 @@ function App() {
         <div className="flex-1 flex flex-col bg-black relative min-w-0">
           {videoSrc ? (
             <VideoPlayer
+              key={videoSrc.src}
               videoSrc={videoSrc.src}
               duration={duration}
               currentTime={videoSrc.clipTime}
