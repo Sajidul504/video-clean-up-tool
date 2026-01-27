@@ -12,7 +12,7 @@ import type {
   Paragraph,
   TranscriptEditState,
   TranscriptionWord,
-} from "@types/transcript";
+} from "../types/transcript";
 
 /**
  * Transcript state interface

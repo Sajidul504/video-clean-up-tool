@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { confirm, message } from "@tauri-apps/plugin-dialog";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { X, Download, Trash2, Check, AlertCircle, Loader2, Sun, Moon, Monitor } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
