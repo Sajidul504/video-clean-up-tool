@@ -313,6 +313,18 @@ export function VideoPlayer({
       }
     };
 
+    // Debug: Add global click listener to see what's being clicked
+    const debugClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      console.log("[VideoPlayer] Global click detected:", {
+        tagName: target.tagName,
+        className: target.className,
+        ariaLabel: target.getAttribute('aria-label'),
+        isButton: target.tagName === 'BUTTON',
+      });
+    };
+    document.addEventListener('click', debugClick, true); // Use capture phase
+
     console.log("[VideoPlayer] Setting up video event listeners");
     video.addEventListener("loadedmetadata", handleLoadedMetadata);
     video.addEventListener("canplaythrough", handleLoad);
@@ -323,6 +335,7 @@ export function VideoPlayer({
 
     return () => {
       console.log("[VideoPlayer] Cleaning up video event listeners (component unmounting or deps changed)");
+      document.removeEventListener('click', debugClick, true);
       video.removeEventListener("loadedmetadata", handleLoadedMetadata);
       video.removeEventListener("canplaythrough", handleLoad);
       video.removeEventListener("canplay", handleCanPlay);
