@@ -453,11 +453,46 @@ function App() {
         // Entire removed segment is before this time
         removedOffset += seg.end - seg.start;
       } else if (originalTime > seg.start) {
-        // Time is within a removed segment - seek to segment start (in effective time)
-        return seg.start - removedOffset;
+        // Time is within a removed segment
+        // Need to convert seg.start to effective time first
+        // Calculate offset of all segments BEFORE this current segment
+        let offsetBeforeThisSegment = 0;
+        for (const priorSeg of removedSegments) {
+          if (priorSeg.end <= seg.start) {
+            offsetBeforeThisSegment += priorSeg.end - priorSeg.start;
+          }
+        }
+        // Return seg.start converted to effective time
+        const effective = seg.start - offsetBeforeThisSegment;
+
+        // Debug logging in development
+        if (process.env.NODE_ENV === 'development') {
+          console.log('[convertToEffectiveTime] within removed segment', {
+            originalTime: originalTime.toFixed(2),
+            segStart: seg.start.toFixed(2),
+            segEnd: seg.end.toFixed(2),
+            offsetBeforeThisSegment: offsetBeforeThisSegment.toFixed(2),
+            effective: effective.toFixed(2),
+          });
+        }
+
+        return effective;
       }
     }
-    return originalTime - removedOffset;
+
+    const effective = originalTime - removedOffset;
+
+    // Debug logging in development
+    if (process.env.NODE_ENV === 'development' && removedSegments.length > 0) {
+      console.log('[convertToEffectiveTime] normal conversion', {
+        originalTime: originalTime.toFixed(2),
+        removedOffset: removedOffset.toFixed(2),
+        effective: effective.toFixed(2),
+        removedSegments: removedSegments.length,
+      });
+    }
+
+    return effective;
   }, [removedSegments]);
 
   // Handle timeline seek (assumes time is already in effective timeline)
