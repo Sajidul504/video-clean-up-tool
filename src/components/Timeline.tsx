@@ -32,6 +32,11 @@ interface TimelineProps {
   activeClipId?: string | null;
 }
 
+// Minimum segment width for visibility (4px is the minimum practical size for interaction)
+const MIN_SEGMENT_WIDTH = 4;
+// Expand tiny segments to 20px on hover for better visibility and interaction
+const HOVER_EXPAND_WIDTH = 20;
+
 export function Timeline({
   duration,
   currentTime,
@@ -47,6 +52,7 @@ export function Timeline({
   const containerRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const [hoveredSegmentId, setHoveredSegmentId] = useState<string | null>(null);
 
   // Calculate dimensions
   const width = duration * zoom;
@@ -110,6 +116,12 @@ export function Timeline({
     [handleZoomIn, handleZoomOut]
   );
 
+  // Calculate segment width with minimum for visibility
+  const getSegmentWidth = useCallback((segment: Segment): number => {
+    const naturalWidth = (segment.endTime - segment.startTime) * zoom;
+    return Math.max(MIN_SEGMENT_WIDTH, naturalWidth);
+  }, [zoom]);
+
   // Auto-scroll to keep current time in view
   useEffect(() => {
     if (!containerRef.current) return;
@@ -126,7 +138,7 @@ export function Timeline({
 
   // Render waveform
   const waveformPath = useMemo(() => {
-    if (!waveform || waveform.data.length === 0) return "";
+    if (!waveform?.data || waveform.data.length === 0) return "";
 
     const sampleWidth = zoom / waveform.samples_per_second;
     const height = 60;
@@ -318,31 +330,44 @@ export function Timeline({
               )}
 
               {/* Segments */}
-              {segments.map((segment) => (
-                <div
-                  key={segment.id}
-                  className={cn(
-                    "absolute rounded-md border cursor-pointer transition-all shadow-sm",
-                    isMultiClip ? "top-20" : "top-14",
-                    segment.isActive
-                      ? "bg-primary/40 border-primary/70 hover:bg-primary/50"
-                      : "bg-destructive/30 border-destructive/60 hover:bg-destructive/40"
-                  )}
-                  style={{
-                    left: `${timeToPosition(segment.startTime)}px`,
-                    width: `${(segment.endTime - segment.startTime) * zoom}px`,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSegmentToggle(segment.id);
-                  }}
-                  title={`${getSegmentLabel(segment)} (${formatTime(segment.startTime)} - ${formatTime(segment.endTime)})`}
-                >
-                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-medium text-white whitespace-nowrap overflow-hidden text-ellipsis max-w-full drop-shadow">
-                    {getSegmentLabel(segment)}
-                  </span>
-                </div>
-              ))}
+              {segments.map((segment) => {
+                const baseWidth = getSegmentWidth(segment);
+                const isHovered = hoveredSegmentId === segment.id;
+                const displayWidth = isHovered ? Math.max(baseWidth, HOVER_EXPAND_WIDTH) : baseWidth;
+                const isWideEnoughForLabel = displayWidth >= 30;
+
+                return (
+                  <div
+                    key={segment.id}
+                    className={cn(
+                      "absolute rounded-md border cursor-pointer transition-all shadow-sm",
+                      isMultiClip ? "top-20" : "top-14",
+                      segment.isActive
+                        ? "bg-primary/40 border-primary/70 hover:bg-primary/50"
+                        : "bg-destructive/30 border-destructive/60 hover:bg-destructive/40"
+                    )}
+                    style={{
+                      left: `${timeToPosition(segment.startTime)}px`,
+                      width: `${displayWidth}px`,
+                      minWidth: `${MIN_SEGMENT_WIDTH}px`,
+                    }}
+                    onMouseEnter={() => setHoveredSegmentId(segment.id)}
+                    onMouseLeave={() => setHoveredSegmentId(null)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSegmentToggle(segment.id);
+                    }}
+                    title={`${getSegmentLabel(segment)} (${formatTime(segment.startTime)} - ${formatTime(segment.endTime)})`}
+                  >
+                    {/* Only show label if segment is wide enough to display it */}
+                    {isWideEnoughForLabel && (
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] font-medium text-white whitespace-nowrap overflow-hidden text-ellipsis drop-shadow" style={{ maxWidth: `${displayWidth - 16}px` }}>
+                        {getSegmentLabel(segment)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
 
               {/* Hover indicator */}
               {hoverPosition !== null && (
