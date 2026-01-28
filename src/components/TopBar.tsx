@@ -8,7 +8,7 @@
  */
 
 import { useState, useCallback } from "react";
-import { Video, Settings, Download, PanelLeftClose, PanelRightClose, FileText, FolderOpen, Save, Clock } from "lucide-react";
+import { Video, Settings, Download, PanelLeftClose, PanelRightClose, FileText, FolderOpen, Save, Clock, Pencil } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import {
@@ -116,9 +116,11 @@ export function TopBar({
           ) : (
             <button
               onClick={handleStartEdit}
-              className="text-sm text-foreground hover:text-muted-foreground transition-colors truncate max-w-[200px]"
+              className="text-sm text-muted-foreground hover:text-foreground transition-colors truncate max-w-[200px] hover:bg-muted/50 px-2 py-1 rounded flex items-center gap-1 group"
+              title="Click to edit project name"
             >
-              {projectName}
+              <span className="truncate">{projectName}</span>
+              <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-50 shrink-0" />
             </button>
           )}
         </div>
