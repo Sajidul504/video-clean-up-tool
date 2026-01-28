@@ -8,11 +8,23 @@
  */
 
 import { useState, useCallback } from "react";
-import { Video, Settings, Download, PanelLeftClose, PanelRightClose } from "lucide-react";
+import { Video, Settings, Download, PanelLeftClose, PanelRightClose, FileText, FolderOpen, Save, Clock } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
-import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "./ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+} from "./ui/dropdown-menu";
 import { Tooltip } from "./ui/tooltip";
+
+export interface RecentProject {
+  path: string;
+  name: string;
+}
 
 export interface TopBarProps {
   projectName?: string;
@@ -25,6 +37,12 @@ export interface TopBarProps {
   onToggleLeftPanel?: () => void;
   onToggleRightPanel?: () => void;
   onOpenSettings?: () => void;
+  // Project management props
+  onNewProject?: () => void;
+  onSaveProject?: () => void;
+  onOpenProject?: () => void;
+  recentProjects?: RecentProject[];
+  onOpenRecentProject?: (path: string) => void;
 }
 
 export function TopBar({
@@ -38,6 +56,11 @@ export function TopBar({
   onToggleLeftPanel,
   onToggleRightPanel,
   onOpenSettings,
+  onNewProject,
+  onSaveProject,
+  onOpenProject,
+  recentProjects,
+  onOpenRecentProject,
 }: TopBarProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editedName, setEditedName] = useState(projectName);
@@ -155,30 +178,67 @@ export function TopBar({
           </Button>
         </Tooltip>
 
-        {/* Settings Menu */}
-        {onOpenSettings ? (
-          <Tooltip content="Settings">
-            <Button variant="ghost" size="icon" onClick={onOpenSettings}>
-              <Settings className="w-4 h-4" />
-            </Button>
-          </Tooltip>
-        ) : (
-          <DropdownMenu
-            trigger={
-              <Tooltip content="Settings">
-                <Button variant="ghost" size="icon">
-                  <Settings className="w-4 h-4" />
-                </Button>
-              </Tooltip>
-            }
-          >
-            <DropdownMenuItem>Preferences</DropdownMenuItem>
-            <DropdownMenuItem>Keyboard Shortcuts</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem>Toggle Fullscreen</DropdownMenuItem>
-            <DropdownMenuItem>About</DropdownMenuItem>
-          </DropdownMenu>
-        )}
+        {/* File Menu Dropdown */}
+        <DropdownMenu
+          trigger={
+            <Tooltip content="File Menu">
+              <Button variant="ghost" size="icon">
+                <Settings className="w-4 h-4" />
+              </Button>
+            </Tooltip>
+          }
+        >
+          {/* File Actions */}
+          <DropdownMenuItem onClick={onNewProject}>
+            <FileText className="w-4 h-4 mr-2" />
+            <span>New Project</span>
+            <span className="ml-auto text-xs text-muted-foreground">⌘N</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onOpenProject}>
+            <FolderOpen className="w-4 h-4 mr-2" />
+            <span>Open Project...</span>
+            <span className="ml-auto text-xs text-muted-foreground">⌘O</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onSaveProject}>
+            <Save className="w-4 h-4 mr-2" />
+            <span>Save Project...</span>
+            <span className="ml-auto text-xs text-muted-foreground">⌘S</span>
+          </DropdownMenuItem>
+
+          {/* Recent Projects Submenu */}
+          {recentProjects && recentProjects.length > 0 && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Clock className="w-4 h-4 mr-2" />
+                  <span>Recent Projects</span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {recentProjects.slice(0, 10).map((project) => (
+                    <DropdownMenuItem
+                      key={project.path}
+                      onClick={() => onOpenRecentProject?.(project.path)}
+                      className="max-w-[200px] truncate"
+                    >
+                      {project.name}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            </>
+          )}
+
+          <DropdownMenuSeparator />
+
+          {/* Settings */}
+          {onOpenSettings && (
+            <DropdownMenuItem onClick={onOpenSettings}>
+              <Settings className="w-4 h-4 mr-2" />
+              <span>Settings</span>
+            </DropdownMenuItem>
+          )}
+        </DropdownMenu>
       </div>
     </header>
   );

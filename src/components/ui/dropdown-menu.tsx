@@ -159,10 +159,138 @@ export function DropdownMenu({ trigger, children, align = "end" }: DropdownMenuC
   );
 }
 
+/* Dropdown Menu Sub components for nested menus */
+export interface DropdownMenuSubProps {
+  children: React.ReactNode;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export function DropdownMenuSub({ children, onOpenChange }: DropdownMenuSubProps) {
+  const [isOpen, setIsOpen] = React.useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+
+  const handleOpenChange = React.useCallback(
+    (open: boolean) => {
+      setIsOpen(open);
+      onOpenChange?.(open);
+    },
+    [onOpenChange]
+  );
+
+  React.useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        handleOpenChange(false);
+      }
+    };
+
+    if (isOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+      return () => document.removeEventListener("mousedown", handleClickOutside);
+    }
+  }, [isOpen, handleOpenChange]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      {React.Children.map(children, (child) => {
+        if (React.isValidElement(child)) {
+          if (child.type === DropdownMenuSubTrigger) {
+            return React.cloneElement(child as React.ReactElement<any>, {
+              onMouseEnter: () => handleOpenChange(true),
+            });
+          }
+          if (child.type === DropdownMenuSubContent && isOpen) {
+            return (
+              <div
+                ref={contentRef}
+                className="absolute left-full top-0 ml-1"
+              >
+                {child}
+              </div>
+            );
+          }
+        }
+        return child;
+      })}
+    </div>
+  );
+}
+
+/* Dropdown Menu Sub Trigger */
+export interface DropdownMenuSubTriggerProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  inset?: boolean;
+}
+
+export const DropdownMenuSubTrigger = React.forwardRef<
+  HTMLButtonElement,
+  DropdownMenuSubTriggerProps
+>(({ className, inset, children, ...props }, ref) => {
+  return (
+    <button
+      ref={ref}
+      className={cn(
+        "relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none transition-colors",
+        "hover:bg-muted hover:text-foreground",
+        inset && "pl-8",
+        className
+      )}
+      {...props}
+    >
+      {children}
+      <ChevronRightIcon className="ml-auto h-4 w-4" />
+    </button>
+  );
+});
+DropdownMenuSubTrigger.displayName = "DropdownMenuSubTrigger";
+
+/* Dropdown Menu Sub Content */
+export interface DropdownMenuSubContentProps extends React.HTMLAttributes<HTMLDivElement> {}
+
+const DropdownMenuSubContent = React.forwardRef<
+  HTMLDivElement,
+  DropdownMenuSubContentProps
+>(({ className, children, ...props }, ref) => {
+  return (
+    <div
+      ref={ref}
+      className={cn(
+        "z-50 min-w-[8rem] overflow-hidden rounded-md border border-border bg-popover p-1 shadow-md",
+        className
+      )}
+      {...props}
+    >
+      {children}
+    </div>
+  );
+});
+DropdownMenuSubContent.displayName = "DropdownMenuSubContent";
+
+/* Chevron Right Icon for submenu indicator */
+function ChevronRightIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
+  );
+}
+
 export {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuLabel,
+  DropdownMenuSubContent,
 };
