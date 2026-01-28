@@ -57,5 +57,8 @@ panic = "abort"
 opt-level = 1
 
 # Enable static FFmpeg builds for all targets
+[dev-dependencies]
+tempfile = "3"
+
 [features]
 default = []

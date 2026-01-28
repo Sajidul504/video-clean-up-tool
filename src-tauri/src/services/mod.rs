@@ -14,6 +14,7 @@ pub mod audio_extractor;
 pub mod audio_processor;
 pub mod filler_detector;
 pub mod model_manager;
+pub mod project_io;
 pub mod segment_analyzer;
 pub mod settings;
 pub mod transcription;
