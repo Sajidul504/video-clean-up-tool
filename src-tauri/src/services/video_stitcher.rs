@@ -398,6 +398,7 @@ pub fn create_segment_concat_file(segments: &[ExportSegment]) -> Result<String, 
 /// * `segments` - List of active segments to include in export
 /// * `output_path` - Path for the final exported video
 /// * `resolution` - Optional target resolution (width, height)
+/// * `quality` - Quality preset ("low", "medium", or "high")
 /// * `cancel_flag` - Arc<AtomicBool> for cancellation support
 /// * `app` - Tauri AppHandle for emitting progress events
 ///
@@ -407,6 +408,7 @@ pub fn export_video_from_segments(
     segments: Vec<ExportSegment>,
     output_path: String,
     resolution: Option<(u32, u32)>,
+    quality: Option<String>,
     cancel_flag: Arc<AtomicBool>,
     app: &AppHandle,
 ) -> Result<StitchResult, String> {
@@ -415,6 +417,16 @@ pub fn export_video_from_segments(
     if segments.is_empty() {
         return Err("No segments to export".to_string());
     }
+
+    // Map quality preset to CRF and encoding preset
+    // CRF: lower = better quality (18 is visually lossless, 23 is good quality)
+    // Preset: slower = better compression but slower encoding
+    let (crf, preset) = match quality.as_deref() {
+        Some(q) if q == "low" => (23, "medium"),   // Smaller file, good quality
+        Some(q) if q == "medium" => (20, "slow"),   // Balanced
+        Some(q) if q == "high" => (15, "slower"), // Best quality, larger file
+        _ => (18, "slow"),  // Default high quality
+    };
 
     // Create concat file
     let concat_file = create_segment_concat_file(&segments)?;
@@ -430,8 +442,8 @@ pub fn export_video_from_segments(
        .args(["-progress", "-"])  // Output progress to stdout
        .args(["-nostats"])        // Suppress regular stats
        .args(["-c:v", "libx264"])
-       .args(["-preset", "medium"])
-       .args(["-crf", "18"]);     // High quality
+       .args(["-preset", preset])
+       .args(["-crf", &crf.to_string()]);
 
     // Add resolution scaling if specified
     if let Some((width, height)) = resolution {

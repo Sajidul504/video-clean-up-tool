@@ -624,6 +624,7 @@ pub fn export_video(
     segments: Vec<ExportSegment>,
     output_path: String,
     resolution: Option<(u32, u32)>,
+    quality: Option<String>,
     app: AppHandle,
 ) -> Result<(), String> {
     let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -643,7 +644,7 @@ pub fn export_video(
             message: Some("Preparing export...".to_string()),
         });
 
-        match video_stitcher::export_video_from_segments(segments, output_path, resolution, cancel_flag, &app) {
+        match video_stitcher::export_video_from_segments(segments, output_path, resolution, quality, cancel_flag, &app) {
             Ok(result) => {
                 let _ = app.emit("export-complete", result);
             }
