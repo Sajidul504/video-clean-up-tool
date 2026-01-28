@@ -20,7 +20,7 @@ export async function saveProjectDialog(
 ): Promise<{ path: string; data: string } | null> {
   const filePath = await save({
     title: "Save Project",
-    defaultPath: defaultPath ?? `${defaultName}.vep`,
+    defaultPath: defaultPath ?? defaultName,
     filters: [PROJECT_FILTER],
   });
 
