@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Transcript Editor** - Word-level text editing that drives video timeline
 - [x] **Phase 2: Timeline Sync & Preview** - Visual playback synchronization and cut visualization
 - [x] **Phase 3: Undo/Redo** - Edit history with cross-session persistence
-- [ ] **Phase 4: Project Persistence** - File-based storage with crash recovery
+- [x] **Phase 4: Project Persistence** - File-based storage with crash recovery
 - [ ] **Phase 5: Export** - Render final video with transcript cuts applied
 
 ## Phase Details
