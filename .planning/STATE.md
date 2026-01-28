@@ -10,16 +10,16 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 5 of 5 (Export)
-Plan: 1 of 4 in current phase
+Plan: 2 of 4 in current phase
 Status: In progress
-Last activity: 2026-01-28 — Completed 05-01 (Video Export Backend)
+Last activity: 2026-01-28 — Completed 05-02 (Export Settings UI)
 
-Progress: [█████████░] 83%
+Progress: [██████████] 85%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 33
+- Total plans completed: 34
 - Average duration: 2min
 - Total execution time: 1.2 hours
 
@@ -31,10 +31,10 @@ Progress: [█████████░] 83%
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
 | 3. Undo/Redo | 5/5 | 7min | 1.4min |
 | 4. Project Persistence | 5/5 | 12min | 2.4min |
-| 5. Export | 1/4 | 5min | 5min |
+| 5. Export | 2/4 | 8min | 4min |
 
 **Recent Trend:**
-- Last 3 plans: 04-05 (4min), 05-01 (5min)
+- Last 3 plans: 04-05 (4min), 05-01 (5min), 05-02 (3min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -171,6 +171,14 @@ Recent decisions affecting current work:
 - Progress events use existing ExportProgress type with stage, progress, ETA fields
 - Event names: export-progress, export-complete, export-cancelled, export-error
 
+**From 05-02 (Export Settings UI):**
+- Resolution presets map to width/height tuples for Rust backend (1080p=1920x1080, 2K=2560x1440, 4K=3840x2160)
+- Quality presets use bitrate values (low=2500, medium=5000, high=8000 kbps)
+- File size estimation formula: (bitrate * resolutionMultiplier * duration) / 8 = MB
+- Segment gap threshold of 0.5s merges consecutive active words into single export segment
+- Native file save dialog via @tauri-apps/plugin-dialog save() function
+- Temporary progress Badge in TopBar (replaced by ExportProgressModal in 05-03)
+
 ### Pending Todos
 
 None yet.
@@ -182,5 +190,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 05-01 (Video Export Backend)
+Stopped at: Completed 05-02 (Export Settings UI)
 Resume file: None
