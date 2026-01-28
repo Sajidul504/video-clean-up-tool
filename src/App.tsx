@@ -55,6 +55,12 @@ function App() {
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState("Untitled Project");
+  // Ref to always have the latest project name for autosave
+  const projectNameRef = useRef(projectName);
+  // Keep ref in sync with state
+  useEffect(() => {
+    projectNameRef.current = projectName;
+  }, [projectName]);
   const [projectPath, setProjectPath] = useState<string | null>(null);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
 
@@ -133,7 +139,7 @@ function App() {
     return {
       format: "1.0",
       meta: {
-        name: projectName,
+        name: projectNameRef.current, // Use ref to always get latest value
         description: "",
         createdAt: new Date().toISOString(),
         modifiedAt: new Date().toISOString(),
@@ -976,10 +982,16 @@ function App() {
         },
       };
 
-      const result = await saveProjectDialog(`${projectName}.vep`, projectPath ?? undefined);
+      const result = await saveProjectDialog(`${projectNameRef.current}.vep`, projectPath ?? undefined);
       if (!result) return; // User cancelled
 
       await writeProjectFile(result.path, JSON.stringify(projectData, null, 2));
+
+      console.log('[App] Saved project:', {
+        name: projectData.meta.name,
+        path: result.path,
+        transcriptWords: projectData.transcript.words.length,
+      });
 
       setProjectPath(result.path);
 
@@ -992,7 +1004,7 @@ function App() {
       // Add to recent projects
       await recentProjectsStore.addRecentProject({
         path: result.path,
-        name: projectName,
+        name: projectNameRef.current,
         lastOpened: new Date().toISOString(),
       });
     } catch (error) {
@@ -1010,6 +1022,12 @@ function App() {
 
       // Parse project data
       const projectData: ProjectFile = JSON.parse(result.content);
+
+      console.log('[App] Loading project:', {
+        name: projectData.meta.name,
+        path: result.path,
+        transcriptWords: projectData.transcript?.words.length || 0,
+      });
 
       // Restore project state
       setProjectName(projectData.meta.name);
