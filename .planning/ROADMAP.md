@@ -167,13 +167,13 @@ Plans:
 3. Export shows real-time progress indicator with time estimate
 4. User can cancel export while in progress
 
-**Plans**: TBD
+**Plans**: 4 plans in 2 waves
 
 Plans:
-- [ ] 05-01: Implement FFmpeg segment stitching with cut removal
-- [ ] 05-02: Add export settings dialog (resolution preset selection)
-- [ ] 05-03: Create export progress UI with time estimate and cancellation
-- [ ] 05-04: Wire export command to UI with error handling
+- [ ] 05-01-PLAN.md — Implement FFmpeg segment extraction and concatenation for export
+- [ ] 05-02-PLAN.md — Create export settings dialog with resolution/quality presets
+- [ ] 05-03-PLAN.md — Build export progress modal with real-time updates and cancellation
+- [ ] 05-04-PLAN.md — Add comprehensive error handling with user-friendly messages
 
 ## Progress
 
