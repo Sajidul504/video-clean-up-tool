@@ -213,6 +213,13 @@ export const useTranscriptStore = create<TranscriptStore>()(
     {
       // Temporal middleware configuration
       limit: 50, // Keep last 50 states for undo/redo
+
+      // Exclude transient state from undo/redo history
+      // Users don't expect to undo selection changes or mode toggles
+      partialize: (state) => {
+        const { selectedWordIds, editMode, ...rest } = state;
+        return rest;
+      },
     }
   )
 );

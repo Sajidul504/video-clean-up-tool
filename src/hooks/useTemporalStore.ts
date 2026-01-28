@@ -15,6 +15,17 @@ import { useTranscriptStore } from "./useTranscriptStore";
 import type { TranscriptStore } from "../store/transcriptStore";
 
 /**
+ * The partial state tracked by temporal middleware.
+ *
+ * Excludes transient state (selectedWordIds, editMode) that users don't
+ * expect to undo. Only tracks persistent edits (deletedWordIds, words, paragraphs).
+ */
+type PartialTranscriptState = Omit<
+  TranscriptStore,
+  "selectedWordIds" | "editMode"
+>;
+
+/**
  * Reactive hook for accessing temporal state (undo/redo history)
  *
  * Changes to pastStates and futureStates will trigger component re-renders,
@@ -40,7 +51,7 @@ import type { TranscriptStore } from "../store/transcriptStore";
  * }
  * ```
  */
-export function useTemporalStore(): TemporalState<TranscriptStore> {
+export function useTemporalStore(): TemporalState<PartialTranscriptState> {
   return useStoreWithEqualityFn(
     useTranscriptStore.temporal,
     (state) => state
