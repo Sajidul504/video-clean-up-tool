@@ -71,7 +71,7 @@ export const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps
       <div
         ref={ref}
         className={cn(
-          "relative bg-card border border-border rounded-lg shadow-lg p-6 w-full max-w-md mx-4",
+          "relative bg-card text-card-foreground border border-border rounded-lg shadow-lg p-6 w-full max-w-md mx-4",
           "animate-in fade-in-0 zoom-in-95 duration-200",
           className
         )}
@@ -124,7 +124,7 @@ export const DialogDescription = React.forwardRef<HTMLParagraphElement, DialogDe
     return (
       <p
         ref={ref}
-        className={cn("text-sm text-muted-foreground", className)}
+        className={cn("text-sm opacity-70", className)}
         {...props}
       />
     );
