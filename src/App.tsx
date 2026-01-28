@@ -1151,7 +1151,6 @@ function App() {
         projectName={projectName}
         onProjectNameChange={setProjectName}
         onExport={handleExport}
-        hasActiveClip={!!activeClip}
         phase="Working Media Architecture"
         leftPanelVisible={leftPanelVisible}
         rightPanelVisible={rightPanelVisible}

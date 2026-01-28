@@ -36,7 +36,6 @@ export interface TopBarProps {
   projectName?: string;
   onProjectNameChange?: (name: string) => void;
   onExport?: () => void;
-  hasActiveClip?: boolean;
   phase?: string;
   leftPanelVisible?: boolean;
   rightPanelVisible?: boolean;
@@ -61,7 +60,6 @@ export function TopBar({
   projectName = "Untitled Project",
   onProjectNameChange,
   onExport,
-  hasActiveClip = false,
   phase = "Phase 3: ML Integration",
   leftPanelVisible = true,
   rightPanelVisible = true,
