@@ -10,16 +10,16 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 3 of 5 (Undo/Redo)
-Plan: 1 of 5 in current phase
+Plan: 3 of 5 in current phase
 Status: In progress
-Last activity: 2026-01-28 — Completed 03-01 (Tauri Store Plugin Infrastructure)
+Last activity: 2026-01-28 — Completed 03-03 (Transient State Exclusion)
 
-Progress: [███░░░░░░░] 32%
+Progress: [████░░░░░░] 36%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 19
+- Total plans completed: 21
 - Average duration: 2min
 - Total execution time: 0.7 hours
 
@@ -29,10 +29,10 @@ Progress: [███░░░░░░░] 32%
 |-------|-------|-------|----------|
 | 1. Transcript Editor | 3/3 | 15min | 5min |
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
-| 3. Undo/Redo | 1/5 | 2min | 2min |
+| 3. Undo/Redo | 3/5 | 4min | 1.3min |
 
 **Recent Trend:**
-- Last 5 plans: 02-12 (verifier), 03-01 (2min)
+- Last 5 plans: 02-12 (verifier), 03-01 (2min), 03-03 (1min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -109,6 +109,12 @@ Recent decisions affecting current work:
 - Tauri store load() requires defaults object in options
 - Early return from loadUndoHistory if no saved history exists (no-op)
 
+**From 03-03 (Transient State Exclusion):**
+- Used Zundo partialize option to exclude selectedWordIds and editMode from undo/redo history
+- PartialTranscriptState type using Omit<TranscriptStore, "selectedWordIds" | "editMode"> for type safety
+- Destructuring pattern { selectedWordIds, editMode, ...rest } for clean state filtering
+- Only persistent state (deletedWordIds, words, paragraphs) tracked in temporal history
+
 ### Pending Todos
 
 None yet.
@@ -120,5 +126,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 03-01 (Tauri Store Plugin Infrastructure), installed tauri-plugin-store and created storePersistence.ts
+Stopped at: Completed 03-03 (Transient State Exclusion), added partialize option to temporal middleware
 Resume file: None
