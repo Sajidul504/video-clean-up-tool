@@ -517,8 +517,8 @@ pub async fn save_project(file_path: String, project_data: Value) -> Result<(), 
 /// - File cannot be read
 /// - Content is not valid JSON
 #[tauri::command]
-pub async fn load_project(file_path: String) -> Result<Value, String> {
-    project_io::read_json_file(&file_path)
+pub async fn load_project(file_path: String) -> Result<String, String> {
+    project_io::read_json_file_as_string(&file_path)
 }
 
 // ============================================================================

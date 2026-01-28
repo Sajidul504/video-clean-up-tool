@@ -100,6 +100,29 @@ pub fn read_json_file<P: AsRef<Path>>(path: P) -> Result<Value, String> {
         .map_err(|e| format!("Failed to parse JSON: {}", e))
 }
 
+/// Read JSON file and return as string
+///
+/// # Arguments
+/// * `path` - Path to JSON file
+///
+/// # Returns
+/// `Ok(String)` with JSON content on success, `Err(String)` with error message on failure
+///
+/// # Example
+/// ```rust
+/// let json_string = read_json_file_as_string("project.vep")?;
+/// ```
+pub fn read_json_file_as_string<P: AsRef<Path>>(path: P) -> Result<String, String> {
+    let path = path.as_ref();
+
+    if !path.exists() {
+        return Err("File does not exist".to_string());
+    }
+
+    fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read file: {}", e))
+}
+
 /// Get the file extension of a path
 ///
 /// # Arguments
