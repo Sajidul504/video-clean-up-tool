@@ -220,11 +220,11 @@ export function ExportSettingsDialog({
             <Button
               type="button"
               variant="outline"
-              className="w-full justify-start text-left h-auto py-3 px-3 min-h-[60px]"
+              className="w-full justify-start text-left h-auto py-3 px-3 min-h-[60px] overflow-hidden"
               onClick={handleShowFilePicker}
             >
               <div className="flex flex-col items-start gap-1 w-full min-w-0">
-                <span className="text-sm font-medium break-all">
+                <span className="text-sm font-medium truncate" title={settings.outputPath || "Choose location..."}>
                   {settings.outputPath || "Choose location..."}
                 </span>
                 {settings.outputPath && (
