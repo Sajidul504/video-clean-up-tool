@@ -29,6 +29,7 @@ import { useAnalysis } from "./hooks/useAnalysis";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useTranscriptStore } from "./store/transcriptStore";
+import { loadUndoHistory, saveUndoHistory } from "./store/storePersistence";
 import { createVideoClip } from "./models/VideoClip";
 import type { VideoClip, Segment } from "./types";
 import type { TranscriptionWord } from "./types/transcript";
@@ -117,6 +118,13 @@ function App() {
           });
       })
       .catch((err) => console.error('[App] Failed to get working directory:', err));
+  }, []);
+
+  // Load undo history on mount
+  useEffect(() => {
+    loadUndoHistory().catch((err) => {
+      console.error('[App] Failed to load undo history:', err);
+    });
   }, []);
 
   // Listen for waveform updates
