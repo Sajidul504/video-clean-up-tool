@@ -24,17 +24,22 @@ import { TranscriptEditor } from "./components/TranscriptEditor";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TranscriptionProgressModal } from "./components/TranscriptionProgressModal";
 import { CrashRecoveryDialog } from "./components/CrashRecoveryDialog";
+import { NewProjectDialog } from "./components/NewProjectDialog";
 import { Toaster } from "./components/ui/toaster";
 import { getVideoMetadata, extractFrame, base64ToDataUrl } from "./services";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useTranscriptStore } from "./store/transcriptStore";
+import { useTemporalStore } from "./hooks/useTemporalStore";
 import { loadUndoHistory, saveUndoHistory } from "./store/storePersistence";
+import { useRecentProjectsStore } from "./hooks/useRecentProjects";
+import { saveProjectDialog, writeProjectFile, openProjectDialog } from "./utils/fileDialog";
 import { createVideoClip } from "./models/VideoClip";
 import type { VideoClip, Segment } from "./types";
 import type { TranscriptionWord } from "./types/transcript";
 import type { WaveformData } from "./types/video-metadata";
+import type { ProjectFile } from "./types/project-file";
 
 // Default zoom level (pixels per second)
 const DEFAULT_ZOOM = 50;
@@ -49,6 +54,8 @@ function App() {
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState("Untitled Project");
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
 
   // Crash recovery state
   const [crashRecoveryAvailable, setCrashRecoveryAvailable] = useState(false);
@@ -99,6 +106,13 @@ function App() {
   const setTranscript = useTranscriptStore((state) => state.setTranscript);
   const deletedWordIds = useTranscriptStore((state) => state.deletedWordIds);
   const transcriptWords = useTranscriptStore((state) => state.words);
+  const transcriptStore = useTranscriptStore();
+
+  // Recent projects store
+  const recentProjectsStore = useRecentProjectsStore();
+
+  // Temporal store for undo/redo history
+  const temporalStore = useTemporalStore();
 
   // Initialize working directory on mount
   useEffect(() => {
@@ -132,8 +146,14 @@ function App() {
     });
   }, []);
 
+  // Load recent projects on mount
+  useEffect(() => {
+    recentProjectsStore.loadRecentProjects().catch((err) => {
+      console.error('[App] Failed to load recent projects:', err);
+    });
+  }, []);
+
   // Save undo history on state changes (debounced)
-  const transcriptState = useTranscriptStore();
   useEffect(() => {
     const timeoutId = setTimeout(() => {
       saveUndoHistory().catch((err) => {
@@ -142,7 +162,7 @@ function App() {
     }, 1000); // Debounce 1 second
 
     return () => clearTimeout(timeoutId);
-  }, [transcriptState]);
+  }, [transcriptStore]);
 
   // Check for crash recovery on mount
   useEffect(() => {
@@ -821,6 +841,127 @@ function App() {
     setLeftPanelMode("transcript");
   }, []);
 
+  // Project handlers
+  const handleNewProject = useCallback((name: string, description: string) => {
+    setProjectName(name);
+    setProjectPath(null);
+    setClips([]);
+    setWorkingVideoTranscript([]);
+    setWorkingVideoTranscribed(false);
+    // Clear transcript store - this resets all state including temporal history
+    setTranscript([], []);
+    setNewProjectOpen(false);
+  }, [setTranscript]);
+
+  const handleSaveProject = useCallback(async () => {
+    try {
+      // Build project file data
+      const projectData: ProjectFile = {
+        format: "1.0",
+        meta: {
+          name: projectName,
+          description: "", // Could add description state later
+          createdAt: new Date().toISOString(),
+          modifiedAt: new Date().toISOString(),
+          version: "0.1.0",
+        },
+        clips: clips.map((clip) => ({
+          ...clip,
+          transcript: clip.transcript ? {
+            words: clip.transcript.words,
+            fullText: clip.transcript.fullText,
+          } : undefined,
+        })),
+        transcript: {
+          words: workingVideoTranscript,
+          deletedWordIds: Array.from(transcriptStore.deletedWordIds),
+          paragraphs: transcriptStore.paragraphs,
+          editMode: transcriptStore.editMode,
+        },
+        history: {
+          pastStates: temporalStore.pastStates,
+          futureStates: temporalStore.futureStates,
+          limit: 50,
+        },
+        exportSettings: {
+          resolution: "1080p",
+          quality: "high",
+          format: "mp4",
+          codec: "h264",
+          outputPath: "",
+        },
+      };
+
+      const result = await saveProjectDialog(`${projectName}.vep`, projectPath ?? undefined);
+      if (!result) return; // User cancelled
+
+      await writeProjectFile(result.path, JSON.stringify(projectData, null, 2));
+
+      setProjectPath(result.path);
+
+      // Add to recent projects
+      await recentProjectsStore.addRecentProject({
+        path: result.path,
+        name: projectName,
+        lastOpened: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Failed to save project:", error);
+    }
+  }, [projectName, projectPath, clips, workingVideoTranscript, transcriptStore, temporalStore, recentProjectsStore]);
+
+  const handleOpenProject = useCallback(async (filePath: string) => {
+    try {
+      const result = filePath
+        ? { path: filePath, content: await invoke<string>("load_project", { filePath }) }
+        : await openProjectDialog();
+
+      if (!result) return; // User cancelled
+
+      // Parse project data
+      const projectData: ProjectFile = JSON.parse(result.content);
+
+      // Restore project state
+      setProjectName(projectData.meta.name);
+      setProjectPath(result.path);
+      setClips(projectData.clips);
+
+      if (projectData.transcript) {
+        // Restore words to working state
+        setWorkingVideoTranscript(projectData.transcript.words);
+        setWorkingVideoTranscribed(true);
+
+        // Restore transcript store state (deletedWordIds, paragraphs, editMode)
+        setTranscript(
+          projectData.transcript.words,
+          projectData.transcript.paragraphs || []
+        );
+        // Restore deleted word IDs
+        transcriptStore.deletedWordIds = new Set(projectData.transcript.deletedWordIds);
+        // Restore edit mode
+        if (projectData.transcript.editMode) {
+          transcriptStore.setEditMode(projectData.transcript.editMode);
+        }
+
+        // Restore temporal history if available
+        if (projectData.history?.pastStates) {
+          // Note: zundo doesn't provide a direct setter for pastStates
+          // The history will be rebuilt from the loaded transcript state
+          // Future enhancement: use zundo's replace functionality if available
+        }
+      }
+
+      // Add to recent projects
+      await recentProjectsStore.addRecentProject({
+        path: result.path,
+        name: projectData.meta.name,
+        lastOpened: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error("Failed to open project:", error);
+    }
+  }, [setTranscript, transcriptStore, recentProjectsStore]);
+
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
       {/* Top Bar */}
@@ -835,6 +976,11 @@ function App() {
         onToggleLeftPanel={() => setLeftPanelVisible(!leftPanelVisible)}
         onToggleRightPanel={() => setRightPanelVisible(!rightPanelVisible)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onNewProject={() => setNewProjectOpen(true)}
+        onSaveProject={handleSaveProject}
+        onOpenProject={() => handleOpenProject("")}
+        recentProjects={recentProjectsStore.recentProjects}
+        onOpenRecentProject={handleOpenProject}
       />
 
       {/* Main Content Area */}
@@ -1001,6 +1147,13 @@ function App() {
           onDismiss={handleDismissCrashRecovery}
         />
       )}
+
+      {/* New Project Dialog */}
+      <NewProjectDialog
+        isOpen={newProjectOpen}
+        onClose={() => setNewProjectOpen(false)}
+        onCreate={handleNewProject}
+      />
 
       {/* Toast Notifications */}
       <Toaster />
