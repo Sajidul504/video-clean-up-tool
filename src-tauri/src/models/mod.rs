@@ -112,6 +112,19 @@ pub struct ExportProgress {
     pub message: Option<String>,
 }
 
+/// Segment of video to include in export (derived from active transcript words)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExportSegment {
+    /// Source video file path
+    pub video_path: String,
+    /// Start time in source video (seconds)
+    pub start_time: f64,
+    /// End time in source video (seconds)
+    pub end_time: f64,
+    /// Segment duration (seconds)
+    pub duration: f64,
+}
+
 /// Application error type
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppError {
