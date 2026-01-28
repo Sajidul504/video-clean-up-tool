@@ -520,3 +520,50 @@ pub async fn save_project(file_path: String, project_data: Value) -> Result<(), 
 pub async fn load_project(file_path: String) -> Result<Value, String> {
     project_io::read_json_file(&file_path)
 }
+
+// ============================================================================
+// CRASH RECOVERY COMMANDS
+// ============================================================================
+
+use crate::services::crash_recovery;
+use chrono::Utc;
+
+/// Check if crash recovery is available (stale lock file exists)
+#[tauri::command]
+pub fn check_crash_recovery() -> Result<Option<CrashRecoveryInfo>, String> {
+    if !crash_recovery::has_unclean_shutdown() {
+        return Ok(None);
+    }
+
+    let autosave_path = crash_recovery::autosave_path()?;
+    let modified = crash_recovery::autosave_modified_time()?;
+
+    Ok(Some(CrashRecoveryInfo {
+        autosave_path: autosave_path.clone(),
+        autosave_modified: modified.map(|dt| dt.to_rfc3339()).unwrap_or_else(|| Utc::now().to_rfc3339()),
+    }))
+}
+
+/// Dismiss crash recovery (user chose not to restore)
+#[tauri::command]
+pub fn dismiss_crash_recovery() -> Result<(), String> {
+    crash_recovery::remove_lock_file()
+}
+
+/// Create lock file on startup (called by frontend)
+#[tauri::command]
+pub fn create_session_lock() -> Result<(), String> {
+    crash_recovery::create_lock_file()
+}
+
+/// Remove lock file on clean exit (called by frontend)
+#[tauri::command]
+pub fn remove_session_lock() -> Result<(), String> {
+    crash_recovery::remove_lock_file()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrashRecoveryInfo {
+    pub autosave_path: String,
+    pub autosave_modified: String,
+}

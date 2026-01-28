@@ -56,9 +56,16 @@ pub fn run() {
             commands::has_transcription,
             commands::save_project,
             commands::load_project,
+            commands::check_crash_recovery,
+            commands::dismiss_crash_recovery,
+            commands::create_session_lock,
+            commands::remove_session_lock,
         ])
         .setup(|app| {
             use tauri::Manager;
+
+            // Create session lock file on startup
+            let _ = commands::create_session_lock();
 
             // Background initialization after UI is visible
             // Emit event when ready
