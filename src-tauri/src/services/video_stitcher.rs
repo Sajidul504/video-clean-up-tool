@@ -6,10 +6,19 @@
 
 use ffmpeg_next as ffmpeg;
 use std::fs;
+use std::io::{BufRead, BufReader, Stdio};
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{Arc, AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::thread;
-use tauri::Emitter;
+use tauri::{AppHandle, Emitter};
+
+/// Re-export ExportSegment from models for use in this module
+pub use crate::models::ExportSegment;
+
+/// Global cancellation flag for export operations
+static EXPORT_CANCEL_FLAG: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
 /// Target resolution for proxy video (720p for smooth playback)
 pub const PROXY_WIDTH: u32 = 1280;
@@ -336,6 +345,188 @@ pub fn get_video_duration(video_path: &str) -> Result<f64, String> {
         let tb = stream.time_base();
         Ok(stream.duration() as f64 * tb.numerator() as f64 / tb.denominator() as f64)
     }
+}
+
+// ============================================================================
+// EXPORT FUNCTIONS - Segment-based video export with transcript cuts applied
+// ============================================================================
+
+/// Create concat file for FFmpeg from export segments
+///
+/// This uses the FFmpeg concat demuxer with precise time-based segment extraction
+/// using the 'inpoint' and 'outpoint' directives. This approach is lossless as it
+/// avoids re-encoding the video segments during extraction.
+pub fn create_segment_concat_file(segments: &[ExportSegment]) -> Result<String, String> {
+    let concat_dir = std::env::temp_dir();
+    let concat_file = concat_dir.join("export_concat.txt");
+    let concat_str = concat_file.to_str()
+        .ok_or("Invalid concat file path")?;
+
+    let mut content = String::new();
+    for segment in segments.iter() {
+        // Use absolute path and escape single quotes
+        let abs_path = if Path::new(&segment.video_path).is_absolute() {
+            segment.video_path.clone()
+        } else {
+            std::fs::canonicalize(&segment.video_path)
+                .map_err(|e| format!("Failed to resolve path: {}", e))?
+                .to_str()
+                .ok_or("Invalid path")?
+                .to_string()
+        };
+        let escaped_path = abs_path.replace('\'', "'\\''");
+        // Format: file path with inpoint/outpoint for precise segment extraction
+        content.push_str(&format!(
+            "file '{}'\ninpoint {}\noutpoint {}\n",
+            escaped_path, segment.start_time, segment.end_time
+        ));
+    }
+
+    std::fs::write(concat_str, content)
+        .map_err(|e| format!("Failed to write concat file: {}", e))?;
+
+    Ok(concat_str.to_string())
+}
+
+/// Export video from segments with progress tracking
+///
+/// This function takes a list of active (non-deleted) segments and creates a
+/// continuous video file with all deleted segments removed. Uses FFmpeg concat
+/// demuxer with precise time-based extraction.
+///
+/// # Arguments
+/// * `segments` - List of active segments to include in export
+/// * `output_path` - Path for the final exported video
+/// * `resolution` - Optional target resolution (width, height)
+/// * `cancel_flag` - Arc<AtomicBool> for cancellation support
+/// * `app` - Tauri AppHandle for emitting progress events
+///
+/// # Returns
+/// Ok(StitchResult) with output_path, duration, and file_size on success
+pub fn export_video_from_segments(
+    segments: Vec<ExportSegment>,
+    output_path: String,
+    resolution: Option<(u32, u32)>,
+    cancel_flag: Arc<AtomicBool>,
+    app: &AppHandle,
+) -> Result<StitchResult, String> {
+    use crate::models;
+
+    if segments.is_empty() {
+        return Err("No segments to export".to_string());
+    }
+
+    // Create concat file
+    let concat_file = create_segment_concat_file(&segments)?;
+
+    // Calculate total duration for progress tracking
+    let total_duration: f64 = segments.iter().map(|s| s.duration).sum();
+
+    // Build FFmpeg command with progress output
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-f", "concat"])
+       .args(["-safe", "0"])
+       .arg("-i").arg(&concat_file)
+       .args(["-progress", "-"])  // Output progress to stdout
+       .args(["-nostats"])        // Suppress regular stats
+       .args(["-c:v", "libx264"])
+       .args(["-preset", "medium"])
+       .args(["-crf", "18"]);     // High quality
+
+    // Add resolution scaling if specified
+    if let Some((width, height)) = resolution {
+        cmd.args(["-vf", &format!("scale={}:{}", width, height)]);
+    }
+
+    cmd.args(["-c:a", "aac"])
+       .args(["-b:a", "128k"])
+       .args(["-pix_fmt", "yuv420p"])
+       .args(["-movflags", "+faststart"])
+       .arg(&output_path)
+       .arg("-y");
+
+    // Spawn process and capture progress
+    cmd.stdout(Stdio::piped())
+       .stderr(Stdio::piped());
+
+    let mut child = cmd.spawn()
+        .map_err(|e| format!("Failed to spawn FFmpeg: {}", e))?;
+
+    // Parse progress from stdout
+    if let Some(stdout) = child.stdout.take() {
+        let reader = BufReader::new(stdout);
+        let start_time = std::time::Instant::now();
+
+        for line in reader.lines() {
+            if cancel_flag.load(Ordering::SeqCst) {
+                // Kill process and delete partial output
+                let _ = child.kill();
+                let _ = std::fs::remove_file(&output_path);
+                return Err("Export cancelled".to_string());
+            }
+
+            let line = line.map_err(|e| format!("Failed to read output: {}", e))?;
+
+            // Parse out_time_ms for progress (format: out_time_ms=12345678)
+            if line.starts_with("out_time_ms=") {
+                let elapsed_ms = line.split('=')
+                    .nth(1)
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(0);
+
+                let progress = if total_duration > 0.0 {
+                    ((elapsed_ms as f64 / 1_000_000.0) / total_duration * 100.0) as u8
+                } else {
+                    0
+                };
+
+                // Calculate ETA
+                let elapsed_sec = start_time.elapsed().as_secs_f64();
+                let eta = if progress > 0 {
+                    Some((elapsed_sec / progress as f64) * (100.0 - progress as f64))
+                } else {
+                    None
+                };
+
+                let _ = app.emit("export-progress", models::ExportProgress {
+                    stage: "encoding".to_string(),
+                    progress,
+                    current_frame: None,
+                    total_frames: None,
+                    estimated_time_remaining: eta,
+                    message: Some(format!("Encoding: {}%", progress)),
+                });
+            }
+        }
+    }
+
+    let output = child.wait_with_output()
+        .map_err(|e| format!("Failed to wait for FFmpeg: {}", e))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("FFmpeg export failed: {}", stderr));
+    }
+
+    // Clean up concat file
+    let _ = std::fs::remove_file(&concat_file);
+
+    get_result(&output_path)
+}
+
+/// Get the global export cancellation flag
+///
+/// This allows the commands module to access the cancellation flag
+/// for the cancel_export command.
+pub fn get_export_cancel_flag() -> Option<Arc<AtomicBool>> {
+    EXPORT_CANCEL_FLAG.lock().unwrap().as_ref().map(|flag| flag.clone())
+}
+
+/// Set the export cancellation flag
+///
+/// Called when starting a new export to enable cancellation.
+pub fn set_export_cancel_flag(flag: Arc<AtomicBool>) {
+    *EXPORT_CANCEL_FLAG.lock().unwrap() = Some(flag);
 }
 
 /// Stitch videos asynchronously with progress events
