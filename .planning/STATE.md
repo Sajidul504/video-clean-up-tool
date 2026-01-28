@@ -10,9 +10,9 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 3 of 5 (Undo/Redo)
-Plan: 2 of 5 in current phase
+Plan: 1 of 5 in current phase
 Status: In progress
-Last activity: 2026-01-28 — Completed plan 03-02 (Reactive Temporal Hook)
+Last activity: 2026-01-28 — Completed 03-01 (Tauri Store Plugin Infrastructure)
 
 Progress: [███░░░░░░░] 32%
 
@@ -29,10 +29,10 @@ Progress: [███░░░░░░░] 32%
 |-------|-------|-------|----------|
 | 1. Transcript Editor | 3/3 | 15min | 5min |
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
-| 3. Undo/Redo | 2/5 | 3min | 2min |
+| 3. Undo/Redo | 1/5 | 2min | 2min |
 
 **Recent Trend:**
-- Last 5 plans: 03-01 (2min), 03-02 (1min)
+- Last 5 plans: 02-12 (verifier), 03-01 (2min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -103,15 +103,11 @@ Recent decisions affecting current work:
 - Empty label for content segments to keep timeline visualization clean
 
 **From 03-01 (Store Plugin Installation):**
-- Installed @tauri-apps/plugin-store for undo/redo state persistence
-- Plugin enables saving temporal state to disk for app restart recovery
-
-**From 03-02 (Reactive Temporal Hook):**
-- Exported TranscriptStore type for TemporalState generic typing
-- Created reactive useTemporalStore hook using useStoreWithEqualityFn
-- Platform detection: navigator.platform.toUpperCase().indexOf('MAC') >= 0
-- Global keyboard shortcuts with e.preventDefault() to prevent browser undo
-- Mac: Cmd+Z/Cmd+Shift+Z, Windows/Linux: Ctrl+Z/Ctrl+Shift+Z
+- Used @tauri-apps/plugin-store instead of localStorage for desktop app reliability
+- Set serialization via Array.from (save) and new Set (load) for deletedWordIds
+- Helper functions setToArray/arrayToSet for type-safe conversions
+- Tauri store load() requires defaults object in options
+- Early return from loadUndoHistory if no saved history exists (no-op)
 
 ### Pending Todos
 
@@ -124,5 +120,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 03-02 (Reactive Temporal Hook), created useTemporalStore and useKeyboardShortcuts hooks
+Stopped at: Completed 03-01 (Tauri Store Plugin Infrastructure), installed tauri-plugin-store and created storePersistence.ts
 Resume file: None
