@@ -54,6 +54,8 @@ pub fn run() {
             commands::save_transcription,
             commands::load_transcription,
             commands::has_transcription,
+            commands::save_project,
+            commands::load_project,
         ])
         .setup(|app| {
             use tauri::Manager;

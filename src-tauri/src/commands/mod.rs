@@ -10,7 +10,7 @@
  */
 
 use crate::services::{
-    self, audio_processor, filler_detector, model_manager, segment_analyzer, settings, transcription,
+    self, audio_processor, filler_detector, model_manager, project_io, segment_analyzer, settings, transcription,
     video_stitcher,
 };
 use crate::models::VideoMetadata;
@@ -477,4 +477,46 @@ pub struct TranscriptionFileData {
     pub words: Vec<TranscriptionWordData>,
     pub full_text: String,
     pub created_at: String,
+}
+
+// ============================================================================
+// PROJECT PERSISTENCE COMMANDS
+// ============================================================================
+
+use serde_json::Value;
+
+/// Save project to file path (atomic write)
+///
+/// Writes the entire project state to disk using an atomic write pattern.
+/// The project data is provided as a JSON Value from the frontend.
+///
+/// # Arguments
+/// * `file_path` - Destination file path (should end in .vep)
+/// * `project_data` - Complete project state as JSON
+///
+/// # Returns
+/// `Ok(())` on success, `Err(String)` with error message on failure
+#[tauri::command]
+pub async fn save_project(file_path: String, project_data: Value) -> Result<(), String> {
+    project_io::atomic_write_json(&file_path, &project_data)
+}
+
+/// Load project from file path
+///
+/// Reads and parses a project file from disk.
+///
+/// # Arguments
+/// * `file_path` - Path to the .vep project file
+///
+/// # Returns
+/// `Ok(Value)` with project data on success, `Err(String)` on failure
+///
+/// # Errors
+/// Returns error if:
+/// - File does not exist
+/// - File cannot be read
+/// - Content is not valid JSON
+#[tauri::command]
+pub async fn load_project(file_path: String) -> Result<Value, String> {
+    project_io::read_json_file(&file_path)
 }
