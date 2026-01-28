@@ -171,19 +171,19 @@ export function ExportSettingsDialog({
                   className={`
                     flex flex-col items-center p-3 rounded-lg border-2 transition-all
                     ${settings.resolution === preset.value
-                      ? "border-primary bg-primary/10"
-                      : "border-muted hover:border-muted-foreground/50"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border hover:border-primary/50 bg-muted/30 hover:bg-muted/50 text-foreground"
                     }
                   `}
                 >
                   <span className="font-medium text-sm">{preset.label}</span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs opacity-70">
                     {preset.width}x{preset.height}
                   </span>
                 </button>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs opacity-70">
               {RESOLUTION_PRESETS.find(r => r.value === settings.resolution)?.description}
             </p>
           </div>
@@ -200,8 +200,8 @@ export function ExportSettingsDialog({
                   className={`
                     flex-1 py-2 px-3 rounded-lg border-2 text-sm transition-all
                     ${settings.quality === preset.value
-                      ? "border-primary bg-primary/10"
-                      : "border-muted hover:border-muted-foreground/50"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border hover:border-primary/50 bg-muted/30 hover:bg-muted/50 text-foreground"
                     }
                   `}
                 >
@@ -209,7 +209,7 @@ export function ExportSettingsDialog({
                 </button>
               ))}
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs opacity-70">
               {QUALITY_PRESETS.find(q => q.value === settings.quality)?.description}
             </p>
           </div>

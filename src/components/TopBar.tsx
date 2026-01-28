@@ -163,7 +163,7 @@ export function TopBar({
           ) : (
             <button
               onClick={handleStartEdit}
-              className="text-sm text-muted-foreground hover:text-foreground transition-colors truncate max-w-[200px] hover:bg-muted/50 px-2 py-1 rounded flex items-center gap-1 group"
+              className="text-sm opacity-80 hover:opacity-100 transition-opacity truncate max-w-[200px] hover:bg-muted/50 px-2 py-1 rounded flex items-center gap-1 group"
               title="Click to edit project name"
             >
               <span className="truncate">{projectName}</span>
@@ -192,7 +192,7 @@ export function TopBar({
               variant="ghost"
               size="icon"
               onClick={onToggleLeftPanel}
-              className={leftPanelVisible ? "text-foreground" : "text-muted-foreground"}
+              className={leftPanelVisible ? "opacity-100" : "opacity-50"}
             >
               <PanelLeftClose className="w-4 h-4" />
             </Button>
@@ -205,7 +205,7 @@ export function TopBar({
               variant="ghost"
               size="icon"
               onClick={onToggleRightPanel}
-              className={rightPanelVisible ? "text-foreground" : "text-muted-foreground"}
+              className={rightPanelVisible ? "opacity-100" : "opacity-50"}
             >
               <PanelRightClose className="w-4 h-4" />
             </Button>
@@ -271,17 +271,17 @@ export function TopBar({
           <DropdownMenuItem onClick={onNewProject}>
             <FileText className="w-4 h-4 mr-2" />
             <span>New Project</span>
-            <span className="ml-auto text-xs text-muted-foreground">⌘N</span>
+            <span className="ml-auto text-xs opacity-60">⌘N</span>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onOpenProject}>
             <FolderOpen className="w-4 h-4 mr-2" />
             <span>Open Project...</span>
-            <span className="ml-auto text-xs text-muted-foreground">⌘O</span>
+            <span className="ml-auto text-xs opacity-60">⌘O</span>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onSaveProject}>
             <Save className="w-4 h-4 mr-2" />
             <span>Save Project...</span>
-            <span className="ml-auto text-xs text-muted-foreground">⌘S</span>
+            <span className="ml-auto text-xs opacity-60">⌘S</span>
           </DropdownMenuItem>
 
           {/* Recent Projects Submenu */}
