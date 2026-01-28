@@ -37,6 +37,9 @@
     "icon": []
   },
   "plugins": {
-    "dialog": null
+    "dialog": null,
+    "fs": {
+      "requireLiteralLeadingDot": false
+    }
   }
 }
