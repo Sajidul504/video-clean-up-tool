@@ -10,7 +10,7 @@
  * - Export reprocesses originals at full quality
  */
 
-import { useState, useCallback, useMemo, useEffect } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Video, Upload, Film, Loader2, Mic } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -30,6 +30,7 @@ import { getVideoMetadata, extractFrame, base64ToDataUrl } from "./services";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { useProjectAutosave } from "./hooks/useProjectAutosave";
 import { useTranscriptStore } from "./store/transcriptStore";
 import { useTemporalStore } from "./hooks/useTemporalStore";
 import { loadUndoHistory, saveUndoHistory } from "./store/storePersistence";
@@ -96,9 +97,6 @@ function App() {
   const [workingVideoTranscribed, setWorkingVideoTranscribed] = useState(false);
   const [workingVideoTranscript, setWorkingVideoTranscript] = useState<TranscriptionWord[]>([]);
 
-  // Analysis state
-  const { state: analysis, analyzeVideo, reset: resetAnalysis } = useAnalysis();
-
   // Register global keyboard shortcuts for undo/redo
   useKeyboardShortcuts();
 
@@ -113,6 +111,78 @@ function App() {
 
   // Temporal store for undo/redo history
   const temporalStore = useTemporalStore();
+
+  // Ref for triggerAutosave to avoid dependency issues
+  const triggerAutosaveRef = useRef<(() => void) | null>(null);
+
+  // Analysis state
+  const { state: analysis, analyzeVideo, reset: resetAnalysis } = useAnalysis({
+    onAnalysisComplete: () => {
+      // Trigger autosave after analysis
+      triggerAutosaveRef.current?.();
+    },
+  });
+
+  // Build project file data for saving/autosave
+  const buildProjectData = useCallback((): ProjectFile | null => {
+    // Only autosave if we have actual content
+    if (clips.length === 0 && !workingVideoTranscribed) {
+      return null;
+    }
+
+    return {
+      format: "1.0",
+      meta: {
+        name: projectName,
+        description: "",
+        createdAt: new Date().toISOString(),
+        modifiedAt: new Date().toISOString(),
+        version: "0.1.0",
+      },
+      clips: clips.map((clip) => ({
+        ...clip,
+        transcript: clip.transcript ? {
+          words: clip.transcript.words,
+          fullText: clip.transcript.fullText,
+        } : undefined,
+      })),
+      transcript: {
+        words: workingVideoTranscript,
+        deletedWordIds: Array.from(deletedWordIds),
+        paragraphs: transcriptStore.paragraphs,
+        editMode: transcriptStore.editMode,
+      },
+      history: {
+        pastStates: temporalStore.pastStates,
+        futureStates: temporalStore.futureStates,
+        limit: 50,
+      },
+      exportSettings: {
+        resolution: "1080p",
+        quality: "high",
+        format: "mp4",
+        codec: "h264",
+        outputPath: "",
+      },
+    };
+  }, [projectName, clips, workingVideoTranscript, deletedWordIds, transcriptStore, temporalStore]);
+
+  // Autosave hook
+  const { triggerAutosave, markManualSave } = useProjectAutosave({
+    projectData: buildProjectData,
+    enabled: true,
+    onSave: (path) => {
+      console.log("[App] Autosaved to:", path);
+    },
+    onError: (error) => {
+      console.error("[App] Autosave failed:", error);
+    },
+  });
+
+  // Store triggerAutosave in ref for use in onAnalysisComplete
+  useEffect(() => {
+    triggerAutosaveRef.current = triggerAutosave;
+  }, [triggerAutosave]);
 
   // Initialize working directory on mount
   useEffect(() => {
@@ -248,6 +318,9 @@ function App() {
         setTranscriptionModalOpen(false);
         setTranscribingClipId(null);
         console.log('[App] Working video transcription complete:', wordsWithIds.length, 'words');
+
+        // Trigger autosave after transcription
+        triggerAutosave();
       } else {
         // Handle individual clip transcription
         setClips((prev) => {
@@ -899,6 +972,9 @@ function App() {
 
       setProjectPath(result.path);
 
+      // Mark manual save to prevent autosave overwriting immediately
+      markManualSave();
+
       // Add to recent projects
       await recentProjectsStore.addRecentProject({
         path: result.path,
@@ -908,7 +984,7 @@ function App() {
     } catch (error) {
       console.error("Failed to save project:", error);
     }
-  }, [projectName, projectPath, clips, workingVideoTranscript, transcriptStore, temporalStore, recentProjectsStore]);
+  }, [projectName, projectPath, clips, workingVideoTranscript, transcriptStore, temporalStore, recentProjectsStore, markManualSave]);
 
   const handleOpenProject = useCallback(async (filePath: string) => {
     try {

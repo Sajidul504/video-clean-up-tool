@@ -33,13 +33,17 @@ export interface UseAnalysisResult {
   reset: () => void;
 }
 
+export interface UseAnalysisOptions {
+  onAnalysisComplete?: () => void;
+}
+
 /**
  * Hook for video analysis
  *
  * Provides real-time progress updates and results
  * for audio/filler word detection.
  */
-export function useAnalysis(): UseAnalysisResult {
+export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState("");
@@ -80,6 +84,9 @@ export function useAnalysis(): UseAnalysisResult {
       setProgress(100);
       setStage("Complete");
       setError(null);
+
+      // Trigger callback if provided
+      options?.onAnalysisComplete?.();
     },
   });
 
