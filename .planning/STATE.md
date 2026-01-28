@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 4 of 5 (Project Persistence)
-Plan: 3 of 5 in current phase
-Status: In progress
-Last activity: 2026-01-28 — Completed 04-03 (Project Management UI)
+Plan: 5 of 5 in current phase
+Status: Phase complete
+Last activity: 2026-01-28 — Completed 04-05 (Autosave)
 
-Progress: [████████░░] 70%
+Progress: [█████████░] 80%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 30
+- Total plans completed: 32
 - Average duration: 2min
-- Total execution time: 1.0 hours
+- Total execution time: 1.1 hours
 
 **By Phase:**
 
@@ -30,10 +30,10 @@ Progress: [████████░░] 70%
 | 1. Transcript Editor | 3/3 | 15min | 5min |
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
 | 3. Undo/Redo | 5/5 | 7min | 1.4min |
-| 4. Project Persistence | 3/5 | 8min | 2.7min |
+| 4. Project Persistence | 5/5 | 12min | 2.4min |
 
 **Recent Trend:**
-- Last 3 plans: 04-01 (2min), 04-02 (2min), 04-03 (4min)
+- Last 3 plans: 04-03 (4min), 04-04 (3min), 04-05 (4min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -155,6 +155,14 @@ Recent decisions affecting current work:
 - Session lock created immediately in Tauri setup handler before UI rendering
 - Amber/warning color scheme for crash recovery dialog to indicate caution
 
+**From 04-05 (Autosave):**
+- 60-second autosave interval balances responsiveness with disk wear
+- Hash-based change detection (JSON.stringify) avoids unnecessary disk writes
+- 10-second cooldown after manual save prevents autosave overwriting user's explicit save
+- Autosave only triggers for projects with actual content (clips or transcribed video)
+- useRef pattern solves dependency cycle between useAnalysis and useProjectAutosave
+- Autosave triggered automatically after transcription and analysis completion
+
 ### Pending Todos
 
 None yet.
@@ -166,5 +174,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 04-03 (Project Management UI)
+Stopped at: Completed 04-05 (Autosave)
 Resume file: None
