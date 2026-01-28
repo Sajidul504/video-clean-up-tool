@@ -34,9 +34,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Undo/Redo
 
-- [ ] **UNDO-01**: User can undo edits via Cmd+Z (session stack)
-- [ ] **UNDO-02**: User can redo undone edits via Cmd+Shift+Z
-- [ ] **UNDO-03**: Undo/redo state persists across app restarts (persistent command log)
+- [x] **UNDO-01**: User can undo edits via Cmd+Z (session stack)
+- [x] **UNDO-02**: User can redo undone edits via Cmd+Shift+Z
+- [x] **UNDO-03**: Undo/redo state persists across app restarts (persistent command log)
 
 ### Export
 

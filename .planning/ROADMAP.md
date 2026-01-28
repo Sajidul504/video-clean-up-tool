@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 0.5: Whisper Transcription** - Real speech-to-text with word-level timestamps [INSERTED]
 - [x] **Phase 1: Transcript Editor** - Word-level text editing that drives video timeline
 - [x] **Phase 2: Timeline Sync & Preview** - Visual playback synchronization and cut visualization
-- [ ] **Phase 3: Undo/Redo** - Edit history with cross-session persistence
+- [x] **Phase 3: Undo/Redo** - Edit history with cross-session persistence
 - [ ] **Phase 4: Project Persistence** - File-based storage with crash recovery
 - [ ] **Phase 5: Export** - Render final video with transcript cuts applied
 
@@ -117,12 +117,14 @@ Plans:
 
 **Plans**: 5 plans in 3 waves
 
+**Completed:** 2026-01-27
+
 Plans:
-- [ ] 03-01-PLAN.md — Install Tauri store plugin and create persistence utilities
-- [ ] 03-02-PLAN.md — Create reactive temporal hook and global keyboard shortcuts
-- [ ] 03-03-PLAN.md — Configure partialize to exclude transient state from history
-- [ ] 03-04-PLAN.md — Integrate keyboard shortcuts in App.tsx
-- [ ] 03-05-PLAN.md — Integrate persistence in App.tsx (load on mount, save on change)
+- [x] 03-01-PLAN.md — Install Tauri store plugin and create persistence utilities
+- [x] 03-02-PLAN.md — Create reactive temporal hook and global keyboard shortcuts
+- [x] 03-03-PLAN.md — Configure partialize to exclude transient state from history
+- [x] 03-04-PLAN.md — Integrate keyboard shortcuts in App.tsx
+- [x] 03-05-PLAN.md — Integrate persistence in App.tsx (load on mount, save on change)
 
 ### Phase 4: Project Persistence
 
@@ -181,6 +183,6 @@ Phases execute in numeric order: 0.5 -> 1 -> 2 -> 3 -> 4 -> 5
 | 0.5. Whisper Transcription | 3/3 | Complete | 2026-01-27 |
 | 1. Transcript Editor | 3/3 | Complete | 2026-01-27 |
 | 2. Timeline Sync & Preview | 12/12 | Complete | 2026-01-27 |
-| 3. Undo/Redo | 0/5 | Ready to execute | - |
+| 3. Undo/Redo | 5/5 | Complete | 2026-01-27 |
 | 4. Project Persistence | 0/5 | Not started | - |
 | 5. Export | 0/4 | Not started | - |
