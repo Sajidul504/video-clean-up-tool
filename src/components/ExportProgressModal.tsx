@@ -90,13 +90,14 @@ export function ExportProgressModal({
   };
 
   /**
-   * Open parent directory in file manager.
-   * Uses Tauri's opener to reveal the file in system file explorer.
+   * Open file in system file manager.
+   * Uses Tauri's opener plugin to reveal the file.
    */
   const handleOpenLocation = async () => {
     if (outputPath) {
       try {
         const { open } = await import("@tauri-apps/plugin-opener");
+        // The opener plugin opens/reveals files in the system file manager
         await open(outputPath);
       } catch (error) {
         console.error("Failed to open location:", error);
