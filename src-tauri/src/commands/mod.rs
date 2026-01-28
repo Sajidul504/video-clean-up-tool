@@ -567,3 +567,31 @@ pub struct CrashRecoveryInfo {
     pub autosave_path: String,
     pub autosave_modified: String,
 }
+
+// ============================================================================
+// AUTOSAVE COMMANDS
+// ============================================================================
+
+/// Autosave current project to app data directory
+///
+/// Saves the current project state to the autosave file in the app data directory.
+/// Uses atomic write to prevent corruption and updates the lock file timestamp
+/// to indicate an active session.
+///
+/// # Arguments
+/// * `project_data` - Complete project state as JSON Value
+///
+/// # Returns
+/// `Ok(String)` with the autosave file path on success, `Err(String)` on failure
+#[tauri::command]
+pub async fn autosave_project(project_data: Value) -> Result<String, String> {
+    let autosave_path = crash_recovery::autosave_path()?;
+
+    // Use atomic write to prevent corruption
+    project_io::atomic_write_json(&autosave_path, &project_data)?;
+
+    // Update lock file timestamp to indicate active session
+    crash_recovery::create_lock_file()?;
+
+    Ok(autosave_path)
+}

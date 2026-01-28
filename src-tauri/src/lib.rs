@@ -60,6 +60,7 @@ pub fn run() {
             commands::dismiss_crash_recovery,
             commands::create_session_lock,
             commands::remove_session_lock,
+            commands::autosave_project,
         ])
         .setup(|app| {
             use tauri::Manager;
