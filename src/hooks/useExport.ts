@@ -33,13 +33,43 @@ export interface ExportSegment {
 /**
  * Options for starting an export operation.
  */
-interface UseExportOptions {
+export interface UseExportOptions {
   /** Path to the source video file */
   videoPath: string;
   /** All transcribed words from the video */
   words: TranscriptionWord[];
   /** Set of word IDs marked for deletion (excluded from export) */
   deletedWordIds: Set<string>;
+}
+
+/**
+ * Export error codes for classification.
+ */
+export type ExportErrorCode =
+  | "NO_ACTIVE_CONTENT"
+  | "INVALID_OUTPUT_PATH"
+  | "FFMPEG_ERROR"
+  | "DISK_FULL"
+  | "PERMISSION_DENIED"
+  | "UNKNOWN_ERROR";
+
+/**
+ * Structured export error with user-friendly message and recovery info.
+ */
+export interface ExportError {
+  code: ExportErrorCode;
+  message: string;
+  details?: string;
+  recoverable: boolean;
+}
+
+/**
+ * Export validation result.
+ */
+export interface ExportValidation {
+  valid: boolean;
+  error?: ExportError;
+  warnings: string[];
 }
 
 /**
@@ -59,10 +89,12 @@ interface UseExportReturn {
   isExporting: boolean;
   /** Current export progress information */
   progress: ExportProgress | null;
-  /** Error message if export failed */
-  exportError: string | null;
+  /** Error if export failed (structured ExportError or null) */
+  exportError: ExportError | null;
   /** Output file path (available after completion) */
   exportOutputPath: string | null;
+  /** Validate export conditions before starting */
+  validateExport: (options: UseExportOptions, settings: ExportSettings) => ExportValidation;
   /** Start export with given options and settings */
   startExport: (options: UseExportOptions, settings: ExportSettings) => Promise<void>;
   /** Cancel the currently running export */
@@ -74,6 +106,97 @@ interface UseExportReturn {
 const SEGMENT_GAP_THRESHOLD = 0.5; // Max gap (seconds) to merge consecutive words
 
 /**
+ * Classify error messages into structured ExportError objects.
+ * Converts technical errors into user-friendly messages with recovery guidance.
+ */
+function classifyError(error: string): ExportError {
+  const lower = error.toLowerCase();
+
+  // No active content
+  if (lower.includes("no segments") || lower.includes("empty") || lower.includes("no active content")) {
+    return {
+      code: "NO_ACTIVE_CONTENT",
+      message: "No active content to export",
+      details: "All words in the transcript are marked for deletion. Restore some words before exporting.",
+      recoverable: true,
+    };
+  }
+
+  // Invalid path
+  if (lower.includes("invalid path") || lower.includes("not found") || lower.includes("no such file")) {
+    return {
+      code: "INVALID_OUTPUT_PATH",
+      message: "Invalid output location",
+      details: "The selected output path is invalid or doesn't exist. Choose a different location.",
+      recoverable: true,
+    };
+  }
+
+  // Disk full
+  if (lower.includes("no space") || lower.includes("disk full") || lower.includes("no space left")) {
+    return {
+      code: "DISK_FULL",
+      message: "Not enough disk space",
+      details: "Free up disk space and try exporting again.",
+      recoverable: true,
+    };
+  }
+
+  // Permission denied
+  if (lower.includes("permission") || lower.includes("access denied") || lower.includes("permission denied")) {
+    return {
+      code: "PERMISSION_DENIED",
+      message: "Permission denied",
+      details: "The app doesn't have permission to write to the selected location. Try a different folder.",
+      recoverable: true,
+    };
+  }
+
+  // FFmpeg errors
+  if (lower.includes("ffmpeg") || lower.includes("encoding") || lower.includes("codec")) {
+    return {
+      code: "FFMPEG_ERROR",
+      message: "Video encoding failed",
+      details: "FFmpeg encountered an error processing the video. The source file may be corrupted.",
+      recoverable: false,
+    };
+  }
+
+  // Generic/unknown
+  return {
+    code: "UNKNOWN_ERROR",
+    message: "Export failed",
+    details: error,
+    recoverable: true,
+  };
+}
+
+/**
+ * Serialize ExportError to string for state storage.
+ */
+function serializeError(error: ExportError): string {
+  return JSON.stringify(error);
+}
+
+/**
+ * Deserialize string to ExportError.
+ */
+function deserializeError(errorStr: string | null): ExportError | null {
+  if (!errorStr) return null;
+  try {
+    return JSON.parse(errorStr) as ExportError;
+  } catch {
+    // If parsing fails, create a generic error
+    return {
+      code: "UNKNOWN_ERROR",
+      message: "Export failed",
+      details: errorStr,
+      recoverable: true,
+    };
+  }
+}
+
+/**
  * Custom hook for managing video export operations.
  *
  * Converts active transcript words into export segments, invokes the
@@ -82,13 +205,26 @@ const SEGMENT_GAP_THRESHOLD = 0.5; // Max gap (seconds) to merge consecutive wor
 export function useExport(): UseExportReturn {
   const [isExporting, setIsExporting] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportErrorStr, setExportErrorStr] = useState<string | null>(null);
   const [exportOutputPath, setExportOutputPath] = useState<string | null>(null);
+
+  // Deserialize error for external consumption
+  const exportError = deserializeError(exportErrorStr);
 
   // Show error toast when export fails
   useEffect(() => {
     if (exportError) {
-      toast.error("Export failed", { description: exportError });
+      toast.error(exportError.message, {
+        description: exportError.details,
+        action: exportError.recoverable
+          ? {
+              label: "Dismiss",
+              onClick: () => {
+                // Auto-dismiss
+              },
+            }
+          : undefined,
+      });
     }
   }, [exportError]);
 
@@ -147,23 +283,102 @@ export function useExport(): UseExportReturn {
   );
 
   /**
+   * Validate export conditions before starting.
+   * Checks video path, output path, and active content.
+   */
+  const validateExport = useCallback(
+    (options: UseExportOptions, settings: ExportSettings): ExportValidation => {
+      const warnings: string[] = [];
+
+      // Check video path
+      if (!options.videoPath) {
+        return {
+          valid: false,
+          error: {
+            code: "INVALID_OUTPUT_PATH",
+            message: "No video source",
+            details: "Import a video before exporting.",
+            recoverable: true,
+          },
+          warnings: [],
+        };
+      }
+
+      // Check output path
+      if (!settings.outputPath) {
+        return {
+          valid: false,
+          error: {
+            code: "INVALID_OUTPUT_PATH",
+            message: "No output location",
+            details: "Choose where to save the exported video.",
+            recoverable: true,
+          },
+          warnings: [],
+        };
+      }
+
+      // Check for active content
+      const activeWords = options.words.filter(
+        (w) => !options.deletedWordIds.has(w.id)
+      );
+
+      if (activeWords.length === 0) {
+        return {
+          valid: false,
+          error: {
+            code: "NO_ACTIVE_CONTENT",
+            message: "No active content",
+            details: "All words are deleted. Restore some content before exporting.",
+            recoverable: true,
+          },
+          warnings: [],
+        };
+      }
+
+      // Check if export would be very short (warning only)
+      const segments = createExportSegments(
+        options.words,
+        options.deletedWordIds,
+        options.videoPath
+      );
+      const totalDuration = segments.reduce((sum, s) => sum + s.duration, 0);
+
+      if (totalDuration < 1) {
+        warnings.push("Exported video will be very short (less than 1 second)");
+      }
+
+      return { valid: true, warnings };
+    },
+    [createExportSegments]
+  );
+
+  /**
    * Start export with given options and settings.
    * Creates export segments from transcript state and invokes Rust backend.
    */
   const startExport = useCallback(
     async (options: UseExportOptions, settings: ExportSettings) => {
+      // Validate before starting
+      const validation = validateExport(options, settings);
+
+      if (!validation.valid) {
+        setExportErrorStr(serializeError(validation.error!));
+        return;
+      }
+
+      // Show warnings if any (log for now, could toast)
+      if (validation.warnings.length > 0) {
+        console.warn("Export warnings:", validation.warnings);
+      }
+
       const { videoPath, words, deletedWordIds } = options;
 
       // Create export segments from active words
       const segments = createExportSegments(words, deletedWordIds, videoPath);
 
-      if (segments.length === 0) {
-        setExportError("No active content to export. Some words must be visible.");
-        return;
-      }
-
       setIsExporting(true);
-      setExportError(null);
+      setExportErrorStr(null);
       setProgress({ stage: "preparing", progress: 0 });
 
       // Listen for progress events
@@ -189,7 +404,8 @@ export function useExport(): UseExportReturn {
       });
 
       const unlistenError = await listen<string>("export-error", (event) => {
-        setExportError(event.payload);
+        const classified = classifyError(event.payload);
+        setExportErrorStr(serializeError(classified));
         setIsExporting(false);
         unlistenProgress();
         unlistenComplete();
@@ -216,11 +432,12 @@ export function useExport(): UseExportReturn {
         });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        setExportError(errorMessage);
+        const classified = classifyError(errorMessage);
+        setExportErrorStr(serializeError(classified));
         setIsExporting(false);
       }
     },
-    [createExportSegments]
+    [validateExport, createExportSegments]
   );
 
   /**
@@ -241,7 +458,7 @@ export function useExport(): UseExportReturn {
   const resetExport = useCallback(() => {
     setExportOutputPath(null);
     setProgress(null);
-    setExportError(null);
+    setExportErrorStr(null);
     setIsExporting(false);
   }, []);
 
@@ -250,6 +467,7 @@ export function useExport(): UseExportReturn {
     progress,
     exportError,
     exportOutputPath,
+    validateExport,
     startExport,
     cancelExport,
     resetExport,
