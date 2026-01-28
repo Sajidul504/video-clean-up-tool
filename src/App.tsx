@@ -103,6 +103,9 @@ function App() {
   const [workingVideoTranscribed, setWorkingVideoTranscribed] = useState(false);
   const [workingVideoTranscript, setWorkingVideoTranscript] = useState<TranscriptionWord[]>([]);
 
+  // Flag to prevent transcript rebuild during project load
+  const isLoadingProjectRef = useRef(false);
+
   // Register global keyboard shortcuts for undo/redo
   useKeyboardShortcuts();
 
@@ -190,6 +193,31 @@ function App() {
   useEffect(() => {
     triggerAutosaveRef.current = triggerAutosave;
   }, [triggerAutosave]);
+
+  // Autosave when deleted words change (only if project exists)
+  // Use a ref to track previous value and trigger on change
+  const prevDeletedWordIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    // Skip on first render
+    if (prevDeletedWordIdsRef.current.size === 0 && deletedWordIds.size === 0) {
+      prevDeletedWordIdsRef.current = deletedWordIds;
+      return;
+    }
+
+    // Check if deletedWordIds actually changed (compare by content)
+    const prevArray = Array.from(prevDeletedWordIdsRef.current).sort();
+    const currArray = Array.from(deletedWordIds).sort();
+
+    const changed = prevArray.length !== currArray.length ||
+      prevArray.some((id, i) => id !== currArray[i]);
+
+    if (changed) {
+      console.log('[App] deletedWordIds changed, triggering autosave');
+      prevDeletedWordIdsRef.current = deletedWordIds;
+      // Trigger autosave after a short delay to allow state to settle
+      setTimeout(() => triggerAutosave(), 100);
+    }
+  }, [deletedWordIds, triggerAutosave]);
 
   // Initialize working directory on mount
   useEffect(() => {
@@ -356,7 +384,13 @@ function App() {
   });
 
   // Sync all clip transcripts to the store
+  // Skip during project load to prevent overwriting restored deletedWordIds
   useEffect(() => {
+    // Skip transcript rebuild if we're loading a project (restoreState handles it)
+    if (isLoadingProjectRef.current) {
+      return;
+    }
+
     const allWords: TranscriptionWord[] = [];
 
     // If we have a working video transcript, use that instead of clip transcripts
@@ -782,6 +816,9 @@ function App() {
       // Parse project data
       const projectData: ProjectFile = JSON.parse(content);
 
+      // Set flag to prevent transcript rebuild useEffect from overwriting restored state
+      isLoadingProjectRef.current = true;
+
       // Restore project state (reuse handleOpenProject logic)
       setProjectName(projectData.meta.name);
       setProjectPath(crashRecoveryInfo.autosavePath);
@@ -792,13 +829,13 @@ function App() {
         setWorkingVideoTranscript(projectData.transcript.words);
         setWorkingVideoTranscribed(true);
 
-        // Restore transcript store state
-        setTranscript(
+        // Restore transcript store state (words, paragraphs, deletedWordIds)
+        // Using restoreState ensures deletedWordIds is properly restored
+        transcriptStore.restoreState(
           projectData.transcript.words,
-          projectData.transcript.paragraphs || []
+          projectData.transcript.paragraphs || [],
+          projectData.transcript.deletedWordIds
         );
-        // Restore deleted word IDs
-        transcriptStore.deletedWordIds = new Set(projectData.transcript.deletedWordIds);
         // Restore edit mode
         if (projectData.transcript.editMode) {
           transcriptStore.setEditMode(projectData.transcript.editMode);
@@ -809,6 +846,11 @@ function App() {
         // To enable temporal history persistence, use wrapTemporal with persist middleware.
       }
 
+      // Clear flag after state is restored
+      setTimeout(() => {
+        isLoadingProjectRef.current = false;
+      }, 0);
+
       console.log('[App] Restored crash recovery project:', projectData.meta.name);
 
       // Clear crash recovery
@@ -818,7 +860,7 @@ function App() {
     } catch (error) {
       console.error('[App] Failed to restore crash recovery:', error);
     }
-  }, [crashRecoveryInfo, setTranscript, transcriptStore]);
+  }, [crashRecoveryInfo, transcriptStore]);
 
   const handleDismissCrashRecovery = useCallback(async () => {
     try {
@@ -1023,11 +1065,8 @@ function App() {
       // Parse project data
       const projectData: ProjectFile = JSON.parse(result.content);
 
-      console.log('[App] Loading project:', {
-        name: projectData.meta.name,
-        path: result.path,
-        transcriptWords: projectData.transcript?.words.length || 0,
-      });
+      // Set flag to prevent transcript rebuild useEffect from overwriting restored state
+      isLoadingProjectRef.current = true;
 
       // Restore project state
       setProjectName(projectData.meta.name);
@@ -1043,13 +1082,14 @@ function App() {
         setWorkingVideoTranscript(projectData.transcript.words);
         setWorkingVideoTranscribed(true);
 
-        // Restore transcript store state (deletedWordIds, paragraphs, editMode)
-        setTranscript(
+        // Restore transcript store state (words, paragraphs, deletedWordIds)
+        // Using restoreState ensures deletedWordIds is properly restored
+        transcriptStore.restoreState(
           projectData.transcript.words,
-          projectData.transcript.paragraphs || []
+          projectData.transcript.paragraphs || [],
+          projectData.transcript.deletedWordIds
         );
-        // Restore deleted word IDs
-        transcriptStore.deletedWordIds = new Set(projectData.transcript.deletedWordIds);
+
         // Restore edit mode
         if (projectData.transcript.editMode) {
           transcriptStore.setEditMode(projectData.transcript.editMode);
@@ -1058,8 +1098,12 @@ function App() {
         // Note: Temporal history (undo/redo stack) is not restored here.
         // zundo doesn't support runtime replacement of pastStates/futureStates.
         // The saved history is preserved in the project file for future use.
-        // To enable temporal history persistence, use wrapTemporal with persist middleware.
       }
+
+      // Clear flag after state is restored (use setTimeout to ensure useEffect runs first)
+      setTimeout(() => {
+        isLoadingProjectRef.current = false;
+      }, 0);
 
       // Add to recent projects
       await recentProjectsStore.addRecentProject({
@@ -1070,7 +1114,7 @@ function App() {
     } catch (error) {
       console.error("Failed to open project:", error);
     }
-  }, [setTranscript, transcriptStore, recentProjectsStore]);
+  }, [transcriptStore, recentProjectsStore]);
 
   // Auto-load last project on mount (if no crash recovery)
   // Runs after handleOpenProject is defined

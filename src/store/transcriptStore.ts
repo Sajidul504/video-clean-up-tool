@@ -43,6 +43,9 @@ interface TranscriptActions {
 
   // Data initialization
   setTranscript: (words: TranscriptionWord[], paragraphs: Paragraph[]) => void;
+
+  // Restore full state (for project loading)
+  restoreState: (words: TranscriptionWord[], paragraphs: Paragraph[], deletedWordIds: string[]) => void;
 }
 
 /**
@@ -206,6 +209,23 @@ export const useTranscriptStore = create<TranscriptStore>()(
           words,
           paragraphs,
           deletedWordIds: new Set<string>(),
+          selectedWordIds: [],
+        });
+      },
+
+      /**
+       * Restore full state from saved project (for project loading)
+       * Preserves deletedWordIds from the saved project
+       */
+      restoreState: (
+        words: TranscriptionWord[],
+        paragraphs: Paragraph[],
+        deletedWordIds: string[]
+      ) => {
+        set({
+          words,
+          paragraphs,
+          deletedWordIds: new Set(deletedWordIds),
           selectedWordIds: [],
         });
       },
