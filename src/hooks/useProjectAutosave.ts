@@ -3,10 +3,13 @@
  *
  * Automatically saves project at intervals or after major actions.
  * Only saves when changes detected to minimize disk writes.
+ *
+ * Also updates the manually saved project file if it exists.
  */
 
 import { useEffect, useRef, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { writeTextFile } from "@tauri-apps/plugin-fs";
 import type { ProjectFile } from "../types/project-file";
 
 const AUTOSAVE_INTERVAL = 60_000; // 1 minute in milliseconds
@@ -14,6 +17,8 @@ const AUTOSAVE_INTERVAL = 60_000; // 1 minute in milliseconds
 export interface AutosaveOptions {
   /** Current project data to save */
   projectData: () => ProjectFile | null;
+  /** Path to the manually saved project file (if any) */
+  projectPath?: string | null;
   /** Whether autosave is enabled */
   enabled?: boolean;
   /** Callback after successful autosave */
@@ -24,6 +29,7 @@ export interface AutosaveOptions {
 
 export function useProjectAutosave({
   projectData,
+  projectPath,
   enabled = true,
   onSave,
   onError,
@@ -64,16 +70,24 @@ export function useProjectAutosave({
     }
 
     try {
-      const path = await invoke<string>("autosave_project", { projectData: data });
+      // Save to autosave location (for crash recovery)
+      const autosavePath = await invoke<string>("autosave_project", { projectData: data });
+
+      // Also update the manually saved project file if it exists
+      if (projectPath) {
+        await writeTextFile(projectPath, JSON.stringify(data, null, 2));
+        console.log("[useProjectAutosave] Updated project file:", projectPath);
+      }
+
       lastSavedHash.current = currentHash;
       hasPendingChanges.current = false;
-      onSave?.(path);
-      console.log("[useProjectAutosave] Autosaved to:", path);
+      onSave?.(autosavePath);
+      console.log("[useProjectAutosave] Autosaved to:", autosavePath);
     } catch (error) {
       console.error("[useProjectAutosave] Failed to autosave:", error);
       onError?.(error);
     }
-  }, [projectData, onSave, onError]);
+  }, [projectData, projectPath, onSave, onError]);
 
   // Trigger autosave after major actions
   const triggerAutosave = useCallback(() => {

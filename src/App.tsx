@@ -170,6 +170,7 @@ function App() {
   // Autosave hook
   const { triggerAutosave, markManualSave } = useProjectAutosave({
     projectData: buildProjectData,
+    projectPath: projectPath,
     enabled: true,
     onSave: (path) => {
       console.log("[App] Autosaved to:", path);
@@ -301,8 +302,8 @@ function App() {
         setTranscribingClipId(null);
         console.log('[App] Working video transcription complete:', wordsWithIds.length, 'words');
 
-        // Trigger autosave after transcription
-        triggerAutosave();
+        // Trigger autosave after state updates (defer to next tick)
+        setTimeout(() => triggerAutosave(), 100);
       } else {
         // Handle individual clip transcription
         setClips((prev) => {
