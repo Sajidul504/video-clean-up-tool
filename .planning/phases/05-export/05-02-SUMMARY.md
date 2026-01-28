@@ -99,9 +99,13 @@ _Note: Task 3 integration was completed in a prior plan (05-01) commit. This pla
 
 ### File Size Estimation Formula
 ```
-sizeMb = (bitrate * resolutionMultiplier * duration) / 8
+sizeMb = (bitrate * resolutionMultiplier * duration) / 8 / 1024
 ```
-Where resolutionMultiplier is 1.0 for 1080p, 1.2 for 2K, 1.5 for 4K.
+Where:
+- bitrate is in kilobits/second (kbps)
+- resolutionMultiplier is 1.0 for 1080p, 1.2 for 2K, 1.5 for 4K
+- Division by 8 converts bits to bytes
+- Division by 1024 converts KB to MB
 
 ### Segment Generation
 - Active words (not in deletedWordIds) are sorted by startTime

@@ -98,13 +98,15 @@ export function ExportSettingsDialog({
 
   /**
    * Estimate output file size based on duration, quality bitrate, and resolution.
-   * Formula: (bitrate * resolutionMultiplier * duration) / 8 = size in MB
+   * Formula: (bitrate_kbps * resolutionMultiplier * duration) / 8 / 1024 = size in MB
+   * Note: bitrate is in kilobits/second (kbps), need to convert to bytes then MB
    */
   const estimateFileSize = (): string => {
     if (!sourceDuration) return "~0 MB";
     const bitrate = QUALITY_PRESETS.find(q => q.value === settings.quality)?.bitrate || 5000;
     const resolutionMult = settings.resolution === "4k" ? 1.5 : settings.resolution === "2k" ? 1.2 : 1;
-    const sizeMb = (bitrate * resolutionMult * sourceDuration) / 8;
+    // Convert kbps to MB: (kbps * seconds) / 8 = KB, then / 1024 = MB
+    const sizeMb = (bitrate * resolutionMult * sourceDuration) / 8 / 1024;
     return `~${Math.round(sizeMb)} MB`;
   };
 
