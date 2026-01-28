@@ -240,7 +240,7 @@ export function TranscriptEditor({
       {/* Header */}
       <div className="h-11 border-b border-border px-2 flex items-center justify-between shrink-0 gap-1 min-w-0">
         <h2 className="font-semibold text-sm flex items-center gap-1.5 min-w-0 truncate">
-          <FileText className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <FileText className="w-3.5 h-3.5 opacity-60 shrink-0" />
           <span className="truncate">Transcript</span>
         </h2>
 
@@ -310,11 +310,11 @@ export function TranscriptEditor({
         <div className="p-4 text-foreground min-w-0 overflow-hidden">
           {!hasWords ? (
             <div className="flex flex-col items-center justify-center h-48 text-center">
-              <FileText className="w-12 h-12 text-muted-foreground mb-3 opacity-30" />
-              <p className="text-sm text-muted-foreground mb-1">
+              <FileText className="w-12 h-12 opacity-30 mb-3" />
+              <p className="text-sm opacity-80 mb-1">
                 No transcript available
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs opacity-60">
                 Import a video to start transcription
               </p>
             </div>

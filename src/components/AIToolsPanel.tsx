@@ -205,7 +205,7 @@ export function AIToolsPanel({
                   </div>
                   {settings.fillerWordsEnabled && (
                     <div className="space-y-1">
-                      <div className="flex justify-between text-xs text-muted-foreground">
+                      <div className="flex justify-between text-xs opacity-70">
                         <span>Sensitivity</span>
                         <span>{settings.fillerSensitivity}%</span>
                       </div>
@@ -238,7 +238,7 @@ export function AIToolsPanel({
                   {settings.silenceEnabled && (
                     <div className="space-y-2">
                       <div className="space-y-1">
-                        <div className="flex justify-between text-xs text-muted-foreground">
+                        <div className="flex justify-between text-xs opacity-70">
                           <span>Threshold</span>
                           <span>{settings.silenceThreshold} dB</span>
                         </div>
@@ -253,7 +253,7 @@ export function AIToolsPanel({
                         />
                       </div>
                       <div className="space-y-1">
-                        <div className="flex justify-between text-xs text-muted-foreground">
+                        <div className="flex justify-between text-xs opacity-70">
                           <span>Min Duration</span>
                           <span>{settings.minSilenceDuration}ms</span>
                         </div>
@@ -278,8 +278,8 @@ export function AIToolsPanel({
           {!statistics && !isAnalyzing && !error && (
             <Card>
               <CardContent className="p-4 text-center">
-                <Sparkles className="w-10 h-10 text-muted-foreground mx-auto mb-3 opacity-30" />
-                <p className="text-sm text-muted-foreground mb-3">
+                <Sparkles className="w-10 h-10 opacity-30 mx-auto mb-3" />
+                <p className="text-sm opacity-80 mb-3">
                   Analyze your video to detect filler words and silences
                 </p>
                 <Button onClick={handleAnalyze} disabled={!canAnalyze} className="w-full gap-2">
@@ -295,10 +295,10 @@ export function AIToolsPanel({
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-center gap-2 text-sm">
                   <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                  <span className="text-muted-foreground">{stage}</span>
+                  <span className="opacity-70">{stage}</span>
                 </div>
                 <Progress value={progress} />
-                <div className="flex justify-between text-xs text-muted-foreground">
+                <div className="flex justify-between text-xs opacity-60">
                   <span>Processing...</span>
                   <span>{progress}%</span>
                 </div>

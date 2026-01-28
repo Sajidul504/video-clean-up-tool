@@ -152,7 +152,7 @@ export function ClipsPanel({
       {/* Header */}
       <div className="h-12 border-b border-border px-4 flex items-center justify-between shrink-0">
         <h2 className="font-semibold text-sm flex items-center gap-2">
-          <Video className="w-4 h-4 text-muted-foreground" />
+          <Video className="w-4 h-4 opacity-60" />
           Clips
         </h2>
         <div className="flex items-center gap-1">
@@ -195,9 +195,9 @@ export function ClipsPanel({
       <ScrollArea className="flex-1">
         {clips.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-center p-4">
-            <Film className="w-12 h-12 text-muted-foreground mb-3 opacity-30" />
-            <p className="text-sm text-muted-foreground mb-1">No clips yet</p>
-            <p className="text-xs text-muted-foreground">Import a video to get started</p>
+            <Film className="w-12 h-12 opacity-30 mb-3" />
+            <p className="text-sm opacity-80 mb-1">No clips yet</p>
+            <p className="text-xs opacity-60">Import a video to get started</p>
           </div>
         ) : (
           <div className="p-2 space-y-1.5">
@@ -233,7 +233,7 @@ export function ClipsPanel({
 
                   {/* Drag handle */}
                   <div
-                    className="shrink-0 text-muted-foreground cursor-grab active:cursor-grabbing group-hover:text-foreground"
+                    className="shrink-0 opacity-60 cursor-grab active:cursor-grabbing group-hover:opacity-100"
                     title="Drag to reorder"
                   >
                     <GripVertical className="w-4 h-4" />
@@ -298,7 +298,7 @@ export function ClipsPanel({
 
       {/* Footer */}
       <div className="h-9 border-t border-border px-4 flex items-center justify-between shrink-0">
-        <span className="text-xs text-muted-foreground">
+        <span className="text-xs opacity-60">
           {clips.length} clip{clips.length !== 1 ? "s" : ""}
         </span>
         {clips.length > 0 && (
