@@ -115,12 +115,13 @@ Plans:
 2. User can press Cmd+Shift+Z to redo previously undone edits
 3. Undo/redo history persists across app restarts (reopening project restores undo stack)
 
-**Plans**: TBD
+**Plans**: 4 plans in 3 waves
 
 Plans:
-- [ ] 03-01: Implement session-based undo/redo using Immer patches
-- [ ] 03-02: Serialize undo stack to project file for cross-session persistence
-- [ ] 03-03: Add keyboard shortcuts (Cmd+Z, Cmd+Shift+Z) and UI controls
+- [ ] 03-01-PLAN.md — Install Tauri store plugin and create persistence utilities
+- [ ] 03-02-PLAN.md — Create reactive temporal hook and global keyboard shortcuts
+- [ ] 03-03-PLAN.md — Configure partialize to exclude transient state from history
+- [ ] 03-04-PLAN.md — Integrate undo/redo system in App.tsx with persistence
 
 ### Phase 4: Project Persistence
 
@@ -179,6 +180,6 @@ Phases execute in numeric order: 0.5 -> 1 -> 2 -> 3 -> 4 -> 5
 | 0.5. Whisper Transcription | 3/3 | Complete | 2026-01-27 |
 | 1. Transcript Editor | 3/3 | Complete | 2026-01-27 |
 | 2. Timeline Sync & Preview | 12/12 | Complete | 2026-01-27 |
-| 3. Undo/Redo | 0/3 | Not started | - |
+| 3. Undo/Redo | 0/4 | Ready to execute | - |
 | 4. Project Persistence | 0/5 | Not started | - |
 | 5. Export | 0/4 | Not started | - |
