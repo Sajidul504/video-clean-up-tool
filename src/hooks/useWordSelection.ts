@@ -98,32 +98,60 @@ export function useWordSelection(
     }
 
     try {
-      // Get the selection range
       const range = selection.getRangeAt(0);
-
-      // Find all [data-word-id] spans within range
-      const container = range.commonAncestorContainer;
-      const parentElement =
-        container.nodeType === Node.TEXT_NODE
-          ? container.parentElement
-          : (container as HTMLElement);
-
-      if (!parentElement) {
-        setSelectedRangeWords([]);
-        return;
-      }
-
-      // Query all word spans in the container
-      const wordSpans = parentElement.querySelectorAll("[data-word-id]");
+      const wordSpans = document.querySelectorAll("[data-word-id]");
       const selectedWordIds: string[] = [];
 
-      // Check each span if it's within the selection
+      // Check each span if it intersects with the selection
       wordSpans.forEach((span) => {
-        if (selection.containsNode(span, true)) {
-          const wordId = span.getAttribute("data-word-id");
-          if (wordId) {
-            selectedWordIds.push(wordId);
+        const wordId = span.getAttribute("data-word-id");
+        if (!wordId) return;
+
+        // Create a range for this word span to check intersection
+        const spanRange = document.createRange();
+        try {
+          spanRange.selectNodeContents(span);
+        } catch (e) {
+          // Span might be empty or invalid, skip
+          return;
+        }
+
+        // Check if this span intersects with the selection using multiple methods
+        let isInSelection = false;
+
+        // Method 1: intersectsNode (most reliable)
+        if (range.intersectsNode(span)) {
+          isInSelection = true;
+        }
+
+        // Method 2: containsNode with partial containment
+        if (!isInSelection && selection.containsNode(span, true)) {
+          isInSelection = true;
+        }
+
+        // Method 3: Check if span's text node overlaps with selection range
+        // This is the fallback for edge cases (like last word)
+        if (!isInSelection) {
+          const textNodes = getTextNodes(span);
+          for (const node of textNodes) {
+            const nodeRange = document.createRange();
+            nodeRange.selectNodeContents(node);
+
+            const startToStart = range.compareBoundaryPoints(range.START_TO_START, nodeRange);
+            const startToEnd = range.compareBoundaryPoints(range.START_TO_END, nodeRange);
+            const endToStart = range.compareBoundaryPoints(range.END_TO_START, nodeRange);
+            const endToEnd = range.compareBoundaryPoints(range.END_TO_END, nodeRange);
+
+            // If selection overlaps with this text node at all
+            if (startToEnd <= 0 && endToStart >= 0) {
+              isInSelection = true;
+              break;
+            }
           }
+        }
+
+        if (isInSelection) {
+          selectedWordIds.push(wordId);
         }
       });
 
@@ -140,6 +168,23 @@ export function useWordSelection(
       setSelectedRangeWords([]);
     }
   }, [onMultiSelect]);
+
+  /**
+   * Helper to get all text nodes within an element
+   */
+  function getTextNodes(element: Element): Text[] {
+    const textNodes: Text[] = [];
+    const walker = document.createTreeWalker(
+      element,
+      NodeFilter.SHOW_TEXT,
+      null
+    );
+    let node;
+    while ((node = walker.nextNode())) {
+      textNodes.push(node as Text);
+    }
+    return textNodes;
+  }
 
   /**
    * Handle word click with Shift+click range selection
