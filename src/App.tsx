@@ -786,13 +786,41 @@ function App() {
 
     try {
       // Load autosaved project
-      const projectData = await invoke("load_project", {
+      const content = await invoke<string>("load_project", {
         filePath: crashRecoveryInfo.autosavePath,
       });
 
-      // Restore project state
-      // TODO: parse projectData and restore state
-      console.log('[App] Restored crash recovery project:', projectData);
+      // Parse project data
+      const projectData: ProjectFile = JSON.parse(content);
+
+      // Restore project state (reuse handleOpenProject logic)
+      setProjectName(projectData.meta.name);
+      setProjectPath(crashRecoveryInfo.autosavePath);
+      setClips(projectData.clips);
+
+      if (projectData.transcript) {
+        // Restore words to working state
+        setWorkingVideoTranscript(projectData.transcript.words);
+        setWorkingVideoTranscribed(true);
+
+        // Restore transcript store state
+        setTranscript(
+          projectData.transcript.words,
+          projectData.transcript.paragraphs || []
+        );
+        // Restore deleted word IDs
+        transcriptStore.deletedWordIds = new Set(projectData.transcript.deletedWordIds);
+        // Restore edit mode
+        if (projectData.transcript.editMode) {
+          transcriptStore.setEditMode(projectData.transcript.editMode);
+        }
+
+        // Note: Temporal history (undo/redo stack) is not restored here.
+        // zundo doesn't support runtime replacement of pastStates/futureStates.
+        // To enable temporal history persistence, use wrapTemporal with persist middleware.
+      }
+
+      console.log('[App] Restored crash recovery project:', projectData.meta.name);
 
       // Clear crash recovery
       await invoke("dismiss_crash_recovery");
@@ -801,7 +829,7 @@ function App() {
     } catch (error) {
       console.error('[App] Failed to restore crash recovery:', error);
     }
-  }, [crashRecoveryInfo]);
+  }, [crashRecoveryInfo, setTranscript, transcriptStore]);
 
   const handleDismissCrashRecovery = useCallback(async () => {
     try {
@@ -915,7 +943,7 @@ function App() {
   }, []);
 
   // Project handlers
-  const handleNewProject = useCallback((name: string, description: string) => {
+  const handleNewProject = useCallback((name: string, _description: string) => {
     setProjectName(name);
     setProjectPath(null);
     setClips([]);
@@ -1019,12 +1047,10 @@ function App() {
           transcriptStore.setEditMode(projectData.transcript.editMode);
         }
 
-        // Restore temporal history if available
-        if (projectData.history?.pastStates) {
-          // Note: zundo doesn't provide a direct setter for pastStates
-          // The history will be rebuilt from the loaded transcript state
-          // Future enhancement: use zundo's replace functionality if available
-        }
+        // Note: Temporal history (undo/redo stack) is not restored here.
+        // zundo doesn't support runtime replacement of pastStates/futureStates.
+        // The saved history is preserved in the project file for future use.
+        // To enable temporal history persistence, use wrapTemporal with persist middleware.
       }
 
       // Add to recent projects
