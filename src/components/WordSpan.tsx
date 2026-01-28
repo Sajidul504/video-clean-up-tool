@@ -17,8 +17,8 @@ export interface WordSpanProps {
   isSelected: boolean;
   /** Whether this word is currently playing (during video playback) */
   isPlaying?: boolean;
-  /** Click handler - toggles selection */
-  onClick: (word: TranscriptionWord) => void;
+  /** Click handler - toggles selection (optionally receives event for Shift detection) */
+  onClick: (word: TranscriptionWord, event?: React.MouseEvent) => void;
   /** Double-click handler - toggles deletion */
   onDoubleClick: (word: TranscriptionWord) => void;
   /** Seek callback - seeks video to word's timestamp */
@@ -48,8 +48,8 @@ export function WordSpan({
     if (onSeek && !e.shiftKey && !isDeleted) {
       onSeek(word.startTime);
     }
-    // Always trigger selection for multi-select
-    onClick(word);
+    // Always trigger selection for multi-select (pass event for Shift detection)
+    onClick(word, e);
   };
 
   const handleDoubleClick = () => {

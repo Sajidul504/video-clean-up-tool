@@ -30,10 +30,12 @@ export interface TranscriptEditorProps {
   className?: string;
   /** Callback to switch to clips mode */
   onSwitchToClips?: () => void;
-  /** Current video playback time for word highlighting */
+  /** Current video playback time for word highlighting (effective time) */
   currentTime?: number;
   /** Callback to seek video to a specific timestamp */
   onSeek?: (time: number) => void;
+  /** Removed segments for time conversion */
+  removedSegments?: Array<{ start: number; end: number }>;
 }
 
 /**
@@ -59,6 +61,7 @@ export function TranscriptEditor({
   onSwitchToClips,
   currentTime = 0,
   onSeek,
+  removedSegments = [],
 }: TranscriptEditorProps) {
   // Select store state and actions
   const {
@@ -74,6 +77,7 @@ export function TranscriptEditor({
     setEditMode,
     deleteParagraph,
     restoreParagraph,
+    clearSelection,
   } = useTranscriptStore();
 
   // Group words by clip ID using useMemo for performance
@@ -98,12 +102,19 @@ export function TranscriptEditor({
     return Array.from(groups.values());
   }, [words]);
 
-  // Handle word click - toggle selection
+  // Handle word click - toggle selection (clears others first unless Shift held)
   const handleWordClick = useCallback(
-    (word: TranscriptionWord) => {
+    (word: TranscriptionWord, event?: React.MouseEvent) => {
+      const isShiftKey = event?.shiftKey || false;
+
+      // If not holding Shift, clear other selections first
+      if (!isShiftKey && selectedWordIds.length > 0 && !selectedWordIds.includes(word.id)) {
+        clearSelection();
+      }
+
       toggleWordSelection(word.id);
     },
-    [toggleWordSelection]
+    [toggleWordSelection, clearSelection, selectedWordIds]
   );
 
   // Handle word double-click - toggle deletion
@@ -122,16 +133,19 @@ export function TranscriptEditor({
   const {
     handleMouseUp,
     selectedRangeWords,
-    clearSelection,
+    clearSelection: clearRangeSelection,
     registerWordIds,
   } = useWordSelection({
     onMultiSelect: (wordIds) => {
-      // Merge with existing selections
-      wordIds.forEach((id) => {
-        if (!selectedWordIds.includes(id)) {
-          toggleWordSelection(id);
-        }
-      });
+      // Clear current selection and select only the new range
+      const currentStore = useTranscriptStore.getState();
+      const toDeselect = currentStore.selectedWordIds.filter(id => !wordIds.includes(id));
+      const toSelect = wordIds.filter(id => !currentStore.selectedWordIds.includes(id));
+
+      // First deselect words not in range
+      toDeselect.forEach(id => toggleWordSelection(id));
+      // Then select words in range
+      toSelect.forEach(id => toggleWordSelection(id));
     },
   });
 
@@ -141,13 +155,18 @@ export function TranscriptEditor({
     registerWordIds(wordIds);
   }, [words, registerWordIds]);
 
-  // Handle Delete key - delete all selected words
+  // Handle Delete key - delete all selected words, Escape to clear selection
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Delete" || e.key === "Backspace") {
         if (selectedWordIds.length > 0) {
           e.preventDefault();
           deleteSelectedWords();
+          clearSelection();
+        }
+      } else if (e.key === "Escape") {
+        if (selectedWordIds.length > 0) {
+          e.preventDefault();
           clearSelection();
         }
       }
@@ -189,15 +208,25 @@ export function TranscriptEditor({
 
   // Find the currently playing word based on video time
   const currentPlayingWordId = useMemo(() => {
-    if (currentTime <= 0 || words.length === 0) return null;
+    if (currentTime < 0 || words.length === 0) return null;
 
-    // Find the word whose time range contains currentTime
+    // Convert effective time to original time for word matching
+    let originalTime = currentTime;
+    for (const seg of removedSegments) {
+      if (seg.start <= originalTime) {
+        originalTime += seg.end - seg.start;
+      } else {
+        break;
+      }
+    }
+
+    // Find the word whose time range contains the original time
     const currentWord = words.find(
-      (w) => currentTime >= w.startTime && currentTime < w.endTime
+      (w) => originalTime >= w.startTime && originalTime < w.endTime
     );
 
     return currentWord?.id ?? null;
-  }, [currentTime, words]);
+  }, [currentTime, words, removedSegments]);
 
   const hasWords = words.length > 0;
 
@@ -270,7 +299,7 @@ export function TranscriptEditor({
           )}
           {selectedWordIds.length > 0 && (
             <Badge variant="secondary" className="text-xs">
-              {selectedWordIds.length} selected
+              {selectedWordIds.filter(id => !deletedWordIds.has(id)).length} selected
             </Badge>
           )}
         </div>

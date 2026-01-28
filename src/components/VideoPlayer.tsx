@@ -146,8 +146,6 @@ export function VideoPlayer({
       }
     }
 
-    console.log('[VideoPlayer] Sync: currentTime (effective)=', currentTime, 'originalTime=', originalTime, 'video.currentTime=', video.currentTime);
-
     // Update time when not playing or when seeking
     if (!isPlaying && Math.abs(video.currentTime - originalTime) > 0.1) {
       video.currentTime = originalTime;
@@ -176,7 +174,6 @@ export function VideoPlayer({
     for (const seg of removedSegments) {
       if (time >= seg.start && time < seg.end) {
         // We're in a deleted segment, seek to the end
-        console.log('[VideoPlayer] In deleted segment, skipping to', seg.end);
         videoRef.current.currentTime = seg.end;
         return;
       }
@@ -192,9 +189,7 @@ export function VideoPlayer({
     }
 
     const adjustedTime = Math.max(0, time - removedOffset);
-    console.log('[VideoPlayer] Time update: time=', time, 'adjustedTime=', adjustedTime, 'currentTimeRef=', currentTimeRef.current);
     if (Math.abs(adjustedTime - currentTimeRef.current) > 0.01) {
-      console.log('[VideoPlayer] Reporting time update:', adjustedTime);
       onTimeUpdateRef.current?.(adjustedTime);
     }
   }, [removedSegments]);

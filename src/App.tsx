@@ -663,9 +663,7 @@ function App() {
       }
       addedOffset += seg.end - seg.start;
     }
-    const result = effectiveTime + addedOffset;
-    console.log('[App] convertToOriginalTime:', effectiveTime, '->', result, 'removedSegments:', removedSegments.length);
-    return result;
+    return effectiveTime + addedOffset;
   }, [removedSegments]);
 
   // Handle seek
@@ -770,6 +768,7 @@ function App() {
                 onSwitchToClips={handleSwitchToClips}
                 currentTime={currentTime}
                 onSeek={handleTranscriptSeek}
+                removedSegments={removedSegments}
               />
             ) : (
               <ClipsPanel
