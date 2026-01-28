@@ -90,7 +90,7 @@ export function ExportSettingsDialog({
   onOpenChange,
   onStartExport,
   sourceDuration = 0,
-  sourceResolution = "1080p",
+  sourceResolution: _sourceResolution = "1080p",
 }: ExportSettingsDialogProps) {
   const [settings, setSettings] = useState<ExportSettings>({
     ...DEFAULT_EXPORT_SETTINGS,

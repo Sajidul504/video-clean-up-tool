@@ -15,7 +15,8 @@ use crate::services::{
 };
 use crate::models::{VideoMetadata, ExportSegment};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{Arc, AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use tauri::{AppHandle, Emitter};
 use tokio::runtime::Runtime;

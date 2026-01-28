@@ -6,11 +6,11 @@
 
 use ffmpeg_next as ffmpeg;
 use std::fs;
-use std::io::{BufRead, BufReader, Stdio};
+use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::Command;
-use std::sync::atomic::{Arc, AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::{AppHandle, Emitter};
 

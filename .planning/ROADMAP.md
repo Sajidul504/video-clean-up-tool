@@ -167,13 +167,18 @@ Plans:
 3. Export shows real-time progress indicator with time estimate
 4. User can cancel export while in progress
 
-**Plans**: 4 plans in 2 waves
+**Plans**: 4 plans in 3 waves
 
 Plans:
 - [ ] 05-01-PLAN.md — Implement FFmpeg segment extraction and concatenation for export
 - [ ] 05-02-PLAN.md — Create export settings dialog with resolution/quality presets
 - [ ] 05-03-PLAN.md — Build export progress modal with real-time updates and cancellation
 - [ ] 05-04-PLAN.md — Add comprehensive error handling with user-friendly messages
+
+**Wave Structure:**
+- Wave 1: 05-01 (Rust backend export service)
+- Wave 2: 05-02, 05-03 (Settings UI + Progress modal - parallel with 05-01, 05-03 builds on 05-02)
+- Wave 3: 05-04 (Error handling - depends on 05-03 completion to avoid merge conflicts)
 
 ## Progress
 

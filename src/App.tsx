@@ -1163,6 +1163,11 @@ function App() {
         onOpenProject={() => handleOpenProject("")}
         recentProjects={recentProjectsStore.recentProjects}
         onOpenRecentProject={handleOpenProject}
+        videoPath={_workingVideoPath ?? ""}
+        transcriptWords={transcriptWords}
+        deletedWordIds={deletedWordIds}
+        videoDuration={workingDuration}
+        videoResolution={activeClip ? `${activeClip.resolutionWidth}x${activeClip.resolutionHeight}` : "1080p"}
       />
 
       {/* Main Content Area */}
