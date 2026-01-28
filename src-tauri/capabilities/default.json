@@ -8,6 +8,17 @@
     "core:window:default",
     "core:path:default",
     "global-shortcut:default",
-    "dialog:default"
+    "dialog:default",
+    "store:default",
+    "store:allow-load",
+    "store:allow-save",
+    "store:allow-set",
+    "store:allow-has",
+    "store:allow-delete",
+    "store:allow-clear",
+    "store:allow-keys",
+    "store:allow-values",
+    "store:allow-length",
+    "store:allow-reset"
   ]
 }
