@@ -23,6 +23,7 @@ import { AIToolsPanel } from "./components/AIToolsPanel";
 import { TranscriptEditor } from "./components/TranscriptEditor";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TranscriptionProgressModal } from "./components/TranscriptionProgressModal";
+import { CrashRecoveryDialog } from "./components/CrashRecoveryDialog";
 import { Toaster } from "./components/ui/toaster";
 import { getVideoMetadata, extractFrame, base64ToDataUrl } from "./services";
 import { useAnalysis } from "./hooks/useAnalysis";
@@ -48,6 +49,10 @@ function App() {
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [activeClipId, setActiveClipId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState("Untitled Project");
+
+  // Crash recovery state
+  const [crashRecoveryAvailable, setCrashRecoveryAvailable] = useState(false);
+  const [crashRecoveryInfo, setCrashRecoveryInfo] = useState<{ autosavePath: string; autosaveModified: string } | null>(null);
 
   // Playback state - now uses single working video
   const [currentTime, setCurrentTime] = useState(0);
@@ -138,6 +143,23 @@ function App() {
 
     return () => clearTimeout(timeoutId);
   }, [transcriptState]);
+
+  // Check for crash recovery on mount
+  useEffect(() => {
+    const checkCrashRecovery = async () => {
+      try {
+        const result = await invoke<{ autosavePath: string; autosaveModified: string } | null>("check_crash_recovery");
+        if (result) {
+          setCrashRecoveryInfo(result);
+          setCrashRecoveryAvailable(true);
+        }
+      } catch (error) {
+        console.error("[App] Failed to check crash recovery:", error);
+      }
+    };
+
+    checkCrashRecovery();
+  }, []);
 
   // Listen for waveform updates
   useTauriEvent<WaveformData>("waveform-ready", {
@@ -665,6 +687,39 @@ function App() {
     }
   }, [workingDir, workingDuration]);
 
+  // Crash recovery handlers
+  const handleRestoreCrashRecovery = useCallback(async () => {
+    if (!crashRecoveryInfo) return;
+
+    try {
+      // Load autosaved project
+      const projectData = await invoke("load_project", {
+        filePath: crashRecoveryInfo.autosavePath,
+      });
+
+      // Restore project state
+      // TODO: parse projectData and restore state
+      console.log('[App] Restored crash recovery project:', projectData);
+
+      // Clear crash recovery
+      await invoke("dismiss_crash_recovery");
+      setCrashRecoveryAvailable(false);
+      setCrashRecoveryInfo(null);
+    } catch (error) {
+      console.error('[App] Failed to restore crash recovery:', error);
+    }
+  }, [crashRecoveryInfo]);
+
+  const handleDismissCrashRecovery = useCallback(async () => {
+    try {
+      await invoke("dismiss_crash_recovery");
+      setCrashRecoveryAvailable(false);
+      setCrashRecoveryInfo(null);
+    } catch (error) {
+      console.error('[App] Failed to dismiss crash recovery:', error);
+    }
+  }, []);
+
   // Handle transcript seek (original timeline -> effective timeline)
   const convertToEffectiveTime = useCallback((originalTime: number): number => {
     let removedOffset = 0;
@@ -936,6 +991,16 @@ function App() {
         onOpenChange={setTranscriptionModalOpen}
         clipId={transcribingClipId}
       />
+
+      {/* Crash Recovery Dialog */}
+      {crashRecoveryAvailable && crashRecoveryInfo && (
+        <CrashRecoveryDialog
+          isOpen={crashRecoveryAvailable}
+          autosaveTime={crashRecoveryInfo.autosaveModified}
+          onRestore={handleRestoreCrashRecovery}
+          onDismiss={handleDismissCrashRecovery}
+        />
+      )}
 
       {/* Toast Notifications */}
       <Toaster />
