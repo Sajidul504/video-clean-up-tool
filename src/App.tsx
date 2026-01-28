@@ -27,6 +27,7 @@ import { Toaster } from "./components/ui/toaster";
 import { getVideoMetadata, extractFrame, base64ToDataUrl } from "./services";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useTauriEvent } from "./hooks/useTauriEvent";
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useTranscriptStore } from "./store/transcriptStore";
 import { createVideoClip } from "./models/VideoClip";
 import type { VideoClip, Segment } from "./types";
@@ -84,6 +85,9 @@ function App() {
 
   // Analysis state
   const { state: analysis, analyzeVideo, reset: resetAnalysis } = useAnalysis();
+
+  // Register global keyboard shortcuts for undo/redo
+  useKeyboardShortcuts();
 
   // Transcript store for editing
   const setTranscript = useTranscriptStore((state) => state.setTranscript);
