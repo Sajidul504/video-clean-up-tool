@@ -42,4 +42,7 @@ pub use transcription::{
 };
 pub use video_processor::{extract_frame, extract_frames, get_video_metadata};
 pub use crate::models::VideoMetadata;
-pub use video_stitcher::{stitch_videos, StitchConfig};
+pub use video_stitcher::{
+    stitch_videos, StitchConfig, normalize_video, StitchResult,
+    PROXY_WIDTH, PROXY_HEIGHT, PROXY_FPS,
+};

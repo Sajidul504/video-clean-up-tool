@@ -36,6 +36,7 @@ pub fn run() {
             commands::generate_waveform,
             commands::generate_waveform_async,
             commands::stitch_videos,
+            commands::get_working_dir,
             commands::get_video_duration,
             commands::analyze_audio_async,
             commands::detect_fillers_async,
@@ -49,6 +50,9 @@ pub fn run() {
             commands::download_model,
             commands::get_theme,
             commands::set_theme,
+            commands::save_transcription,
+            commands::load_transcription,
+            commands::has_transcription,
         ])
         .setup(|app| {
             use tauri::Manager;

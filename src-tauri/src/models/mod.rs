@@ -83,8 +83,11 @@ pub struct VideoMetadata {
     pub height: u32,
     pub fps: f64,
     pub codec: String,
+    #[serde(rename = "audioCodec")]
     pub audio_codec: String,
+    #[serde(rename = "sampleRate")]
     pub sample_rate: u32,
+    #[serde(rename = "audioChannels")]
     pub audio_channels: u32,
     pub bitrate: u64,
 }

@@ -51,7 +51,18 @@ pub fn get_video_metadata(video_path: &str) -> Result<VideoMetadata, String> {
 
     // Get video time base
     let time_base = decoder.time_base();
-    let duration_sec = stream.duration() as f64 * f64::from(time_base.numerator()) / f64::from(time_base.denominator());
+
+    // Try to get duration from stream first, then fall back to container duration
+    let stream_duration = stream.duration() as f64 * f64::from(time_base.numerator()) / f64::from(time_base.denominator());
+    let duration_sec = if stream_duration > 0.0 {
+        stream_duration
+    } else {
+        // Fall back to container duration (microseconds to seconds)
+        input.duration() as f64 / 1_000_000.0
+    };
+
+    println!("[get_video_metadata] stream_duration: {}, container_duration: {}, final_duration: {}",
+        stream_duration, input.duration(), duration_sec);
 
     // Get dimensions
     let width = decoder.width();

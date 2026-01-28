@@ -11,6 +11,7 @@
 
 use crate::services::{
     self, audio_processor, filler_detector, model_manager, segment_analyzer, settings, transcription,
+    video_stitcher,
 };
 use crate::models::VideoMetadata;
 use serde::{Deserialize, Serialize};
@@ -59,7 +60,10 @@ pub fn generate_waveform_async(video_path: String, samples_per_second: usize, ap
     Ok(())
 }
 
-/// Stitch multiple videos together
+/// Stitch multiple videos together into a working media file
+///
+/// This combines all imported clips into a single proxy video (720p @ 30fps)
+/// that is used for playback. Original files remain untouched.
 #[tauri::command]
 pub fn stitch_videos(
     video_paths: Vec<String>,
@@ -67,22 +71,50 @@ pub fn stitch_videos(
     target_resolution: Option<(u32, u32)>,
     app: AppHandle,
 ) -> Result<(), String> {
-    let config = services::video_stitcher::StitchConfig {
-        output_path,
-        target_resolution,
-        target_fps: None,
-        codec: "libx264".to_string(),
-        crf: 23,
+    let config = if target_resolution.is_some() {
+        // Export mode
+        video_stitcher::StitchConfig::export(output_path, target_resolution)
+    } else {
+        // Proxy mode (720p for playback)
+        video_stitcher::StitchConfig::proxy(output_path)
     };
 
-    services::video_stitcher::stitch_videos_async(video_paths, config, app);
+    video_stitcher::stitch_videos_async(video_paths, config, app);
     Ok(())
 }
 
-/// Get video duration
+/// Get the working directory for storing imported videos and working files
+/// Returns the path to a "video-editor-ml" folder in user's Documents
+#[tauri::command]
+pub fn get_working_dir() -> Result<String, String> {
+    use std::path::PathBuf;
+
+    let docs_dir = dirs::document_dir()
+        .ok_or("Failed to get Documents directory")?;
+
+    let working_dir = docs_dir.join("video-editor-ml");
+
+    // Create directories if they don't exist
+    std::fs::create_dir_all(&working_dir)
+        .map_err(|e| format!("Failed to create working directory: {}", e))?;
+
+    let imported_dir = working_dir.join("imported");
+    std::fs::create_dir_all(&imported_dir)
+        .map_err(|e| format!("Failed to create imported directory: {}", e))?;
+
+    let working_files_dir = working_dir.join("working");
+    std::fs::create_dir_all(&working_files_dir)
+        .map_err(|e| format!("Failed to create working directory: {}", e))?;
+
+    working_dir.to_str()
+        .map(|s| s.to_string())
+        .ok_or("Failed to convert working directory path to string".to_string())
+}
+
+/// Get the duration of the working media file
 #[tauri::command]
 pub fn get_video_duration(video_path: String) -> Result<f64, String> {
-    services::video_stitcher::get_video_duration(&video_path)
+    video_stitcher::get_video_duration(&video_path)
 }
 
 /// Analyze audio for silences (async, emits progress events)
@@ -365,4 +397,84 @@ pub fn set_theme(mode: String) -> Result<(), String> {
         _ => return Err(format!("Invalid theme mode: {}", mode)),
     };
     settings::set_theme(theme)
+}
+
+// ============================================================================
+// TRANSCRIPTION PERSISTENCE COMMANDS
+// ============================================================================
+
+/// Save transcription data to a JSON file
+#[tauri::command]
+pub fn save_transcription(video_path: String, words: Vec<TranscriptionWordData>, full_text: String) -> Result<(), String> {
+    use std::fs::File;
+    use std::io::Write;
+    use std::path::Path;
+
+    // Create transcription file path next to the video
+    let video_path_obj = Path::new(&video_path);
+    let transcription_path = video_path_obj.with_extension("json");
+
+    let transcription_data = serde_json::json!({
+        "video_path": video_path,
+        "words": words,
+        "full_text": full_text,
+        "created_at": chrono::Utc::now().to_rfc3339(),
+    });
+
+    let mut file = File::create(&transcription_path)
+        .map_err(|e| format!("Failed to create transcription file: {}", e))?;
+
+    file.write_all(serde_json::to_string_pretty(&transcription_data)
+        .map_err(|e| format!("Failed to serialize transcription: {}", e))?.as_bytes())
+        .map_err(|e| format!("Failed to write transcription: {}", e))?;
+
+    Ok(())
+}
+
+/// Load transcription data from a JSON file
+#[tauri::command]
+pub fn load_transcription(video_path: String) -> Result<TranscriptionFileData, String> {
+    use std::fs;
+    use std::path::Path;
+
+    let video_path_obj = Path::new(&video_path);
+    let transcription_path = video_path_obj.with_extension("json");
+
+    if !transcription_path.exists() {
+        return Err("No transcription file found".to_string());
+    }
+
+    let content = fs::read_to_string(&transcription_path)
+        .map_err(|e| format!("Failed to read transcription file: {}", e))?;
+
+    let data: TranscriptionFileData = serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse transcription file: {}", e))?;
+
+    Ok(data)
+}
+
+/// Check if a transcription file exists for a video
+#[tauri::command]
+pub fn has_transcription(video_path: String) -> bool {
+    use std::path::Path;
+    let video_path_obj = Path::new(&video_path);
+    let transcription_path = video_path_obj.with_extension("json");
+    transcription_path.exists()
+}
+
+// Types for transcription persistence
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscriptionWordData {
+    pub word: String,
+    pub start: f64,
+    pub end: f64,
+    pub confidence: Option<f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscriptionFileData {
+    pub video_path: String,
+    pub words: Vec<TranscriptionWordData>,
+    pub full_text: String,
+    pub created_at: String,
 }

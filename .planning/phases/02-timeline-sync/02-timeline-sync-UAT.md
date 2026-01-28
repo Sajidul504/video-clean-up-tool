@@ -8,23 +8,23 @@ updated: 2026-01-27T21:00:00Z
 
 ## Current Test
 
-number: 1
-name: Video Playback from Play Button
+number: 3
+name: Timeline Active Content Visualization
 expected: |
-  Import a video file. Click the play button in the video player controls immediately after the video loads. The video should start playing within 1 second. Pause the video, then click play again - it should resume immediately. Refresh the page and try again - should work on first click every time.
+  Delete some words from the transcript. On the timeline, you should see BOTH colored segments: primary-colored segments (active content to keep) AND gray/red segments (deleted content). The entire video duration should be covered by segments with no gaps.
 awaiting: user response
 
 ## Tests
 
 ### 1. Video Playback from Play Button
 expected: Import a video file. Click the play button in the video player controls immediately after the video loads. The video should start playing within 1 second. Pause the video, then click play again - it should resume immediately. Refresh the page and try again - should work on first click every time.
-result: issue
-reported: "The play button is still not working. We need to actually debug and log and see if something is not hooked up correctly"
-severity: blocker
+result: pass
+notes: "RESUMED SESSION: Previous blocker 'play button not working' was resolved in later fixes. Video now plays correctly on click. Known limitation: no preview thumbnail when paused - video is black until play is clicked."
 
 ### 2. Click Word to Seek (with deleted segments)
 expected: Delete some words from the middle of the transcript to create multiple deleted segments. Then click a word AFTER the deleted sections. The scrubber should position correctly accounting for ALL removed segments before it. Click a word WITHIN a deleted segment - scrubber should jump to the start of that segment.
-result: pending
+result: pass
+notes: "Clicking words correctly seeks video to word timestamp. Timeline scrubber updates correctly."
 
 ### 3. Timeline Active Content Visualization
 expected: Delete some words from the transcript. On the timeline, you should see BOTH colored segments: primary-colored segments (active content to keep) AND gray/red segments (deleted content). The entire video duration should be covered by segments with no gaps.
@@ -41,9 +41,9 @@ result: pending
 ## Summary
 
 total: 5
-passed: 0
+passed: 2
 issues: 0
-pending: 5
+pending: 3
 skipped: 0
 
 ## Gaps
