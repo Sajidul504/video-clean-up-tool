@@ -17,12 +17,12 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Project Persistence
 
-- [ ] **PERS-01**: User can manually save project to file
-- [ ] **PERS-02**: User can load existing project from file
-- [ ] **PERS-03**: Project files use JSON format with atomic writes (prevents corruption)
-- [ ] **PERS-04**: User can create new project
-- [ ] **PERS-05**: User can name and describe project
-- [ ] **PERS-06**: Recent projects list shows recently opened projects
+- [x] **PERS-01**: User can manually save project to file
+- [x] **PERS-02**: User can load existing project from file
+- [x] **PERS-03**: Project files use JSON format with atomic writes (prevents corruption)
+- [x] **PERS-04**: User can create new project
+- [x] **PERS-05**: User can name and describe project
+- [x] **PERS-06**: Recent projects list shows recently opened projects
 
 ### Timeline Features
 
@@ -48,8 +48,8 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Crash Recovery
 
-- [ ] **RECV-01**: App detects crash on startup and offers recovered project
-- [ ] **RECV-02**: Recovery files stored in persistent location (not temp)
+- [x] **RECV-01**: App detects crash on startup and offers recovered project
+- [x] **RECV-02**: Recovery files stored in persistent location (not temp)
 
 ### Video Import (Already Validated)
 
@@ -114,27 +114,27 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TRAN-03 | Phase 1 | Complete |
 | TRAN-04 | Phase 1 | Complete |
 | TRAN-05 | Phase 1 | Complete |
-| PERS-01 | Phase 4 | Pending |
-| PERS-02 | Phase 4 | Pending |
-| PERS-03 | Phase 4 | Pending |
-| PERS-04 | Phase 4 | Pending |
-| PERS-05 | Phase 4 | Pending |
-| PERS-06 | Phase 4 | Pending |
+| PERS-01 | Phase 4 | Complete |
+| PERS-02 | Phase 4 | Complete |
+| PERS-03 | Phase 4 | Complete |
+| PERS-04 | Phase 4 | Complete |
+| PERS-05 | Phase 4 | Complete |
+| PERS-06 | Phase 4 | Complete |
 | TIME-01 | Phase 2 | Complete |
 | TIME-02 | Phase 2 | Complete |
 | TIME-03 | Phase 2 | Complete |
 | TIME-04 | Phase 2 | Complete |
 | TIME-05 | Phase 2 | Complete |
-| UNDO-01 | Phase 3 | Pending |
-| UNDO-02 | Phase 3 | Pending |
-| UNDO-03 | Phase 3 | Pending |
+| UNDO-01 | Phase 3 | Complete |
+| UNDO-02 | Phase 3 | Complete |
+| UNDO-03 | Phase 3 | Complete |
 | EXPT-01 | Phase 5 | Pending |
 | EXPT-02 | Phase 5 | Pending |
 | EXPT-03 | Phase 5 | Pending |
 | EXPT-04 | Phase 5 | Pending |
 | EXPT-05 | Phase 2 | Complete |
-| RECV-01 | Phase 4 | Pending |
-| RECV-02 | Phase 4 | Pending |
+| RECV-01 | Phase 4 | Complete |
+| RECV-02 | Phase 4 | Complete |
 
 **Coverage:**
 - v1 requirements: 23 new + 12 validated = 35 total
@@ -143,4 +143,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2025-01-27*
-*Last updated: 2026-01-27 - Phase 2 (TIME-01 through TIME-05, EXPT-05) complete*
+*Last updated: 2026-01-27 - Phase 4 (PERS-01 through PERS-06, RECV-01, RECV-02, UNDO-01 through UNDO-03) complete*

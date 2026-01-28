@@ -144,12 +144,14 @@ Plans:
 
 **Plans**: 5 plans in 3 waves
 
+**Completed:** 2026-01-27
+
 Plans:
-- [ ] 04-01-PLAN.md — Atomic project file save/load with Rust service
-- [ ] 04-02-PLAN.md — Recent projects list with Tauri store
-- [ ] 04-03-PLAN.md — New project dialog and File menu integration
-- [ ] 04-04-PLAN.md — Crash recovery with lock file pattern
-- [ ] 04-05-PLAN.md — Autosave with change detection
+- [x] 04-01-PLAN.md — Atomic project file save/load with Rust service
+- [x] 04-02-PLAN.md — Recent projects list with Tauri store
+- [x] 04-03-PLAN.md — New project dialog and File menu integration
+- [x] 04-04-PLAN.md — Crash recovery with lock file pattern
+- [x] 04-05-PLAN.md — Autosave with change detection
 
 ### Phase 5: Export
 
@@ -184,5 +186,5 @@ Phases execute in numeric order: 0.5 -> 1 -> 2 -> 3 -> 4 -> 5
 | 1. Transcript Editor | 3/3 | Complete | 2026-01-27 |
 | 2. Timeline Sync & Preview | 12/12 | Complete | 2026-01-27 |
 | 3. Undo/Redo | 5/5 | Complete | 2026-01-27 |
-| 4. Project Persistence | 0/5 | Ready | 2026-01-27 |
+| 4. Project Persistence | 5/5 | Complete | 2026-01-27 |
 | 5. Export | 0/4 | Not started | - |
