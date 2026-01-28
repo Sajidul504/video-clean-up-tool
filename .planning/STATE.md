@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 3 of 5 (Undo/Redo)
-Plan: 3 of 5 in current phase
-Status: In progress
-Last activity: 2026-01-28 — Completed 03-03 (Transient State Exclusion)
+Plan: 5 of 5 in current phase
+Status: Phase complete
+Last activity: 2026-01-27 — Completed 03-05 (Persistence Integration)
 
-Progress: [████░░░░░░] 36%
+Progress: [██████░░░░] 60%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 21
+- Total plans completed: 27
 - Average duration: 2min
-- Total execution time: 0.7 hours
+- Total execution time: 0.9 hours
 
 **By Phase:**
 
@@ -29,10 +29,10 @@ Progress: [████░░░░░░] 36%
 |-------|-------|-------|----------|
 | 1. Transcript Editor | 3/3 | 15min | 5min |
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
-| 3. Undo/Redo | 3/5 | 4min | 1.3min |
+| 3. Undo/Redo | 5/5 | 7min | 1.4min |
 
 **Recent Trend:**
-- Last 5 plans: 02-12 (verifier), 03-01 (2min), 03-03 (1min)
+- Last 5 plans: 03-01 (2min), 03-03 (1min), 03-04 (3min), 03-05 (5min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -115,6 +115,18 @@ Recent decisions affecting current work:
 - Destructuring pattern { selectedWordIds, editMode, ...rest } for clean state filtering
 - Only persistent state (deletedWordIds, words, paragraphs) tracked in temporal history
 
+**From 03-04 (Keyboard Shortcuts Integration):**
+- Call useKeyboardShortcuts() in App component for global keyboard handler registration
+- Regex-based platform detection: /mac|iphone|ipad|ipod/i.test(navigator.platform)
+- Use zustand useStore directly (not 'zustand/traditional') to avoid peer dependency warnings
+- Browser default undo prevented with e.preventDefault() before undo/redo operations
+
+**From 03-05 (Persistence Integration):**
+- Full transcript state persisted: words, deletedWordIds, paragraphs, editMode, selectedWordIds, pastStates, futureStates
+- 1-second debounce on saves to minimize disk writes while maintaining responsiveness
+- Store permissions must be declared in capabilities file: store:allow-load, store:allow-save, store:allow-set, etc.
+- Load errors logged but non-blocking to prevent app startup failure
+
 ### Pending Todos
 
 None yet.
@@ -125,6 +137,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-01-28
-Stopped at: Completed 03-03 (Transient State Exclusion), added partialize option to temporal middleware
+Last session: 2026-01-27
+Stopped at: Completed 03-05 (Persistence Integration), Phase 3 complete - all 5 plans finished
 Resume file: None
