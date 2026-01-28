@@ -3,3 +3,4 @@
  */
 
 export { useTranscriptStore, useTemporalStore } from "./transcriptStore";
+export * from "./recentProjectsStore";
