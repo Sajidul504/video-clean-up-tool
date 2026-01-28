@@ -12,6 +12,7 @@
 
 pub mod audio_extractor;
 pub mod audio_processor;
+pub mod crash_recovery;
 pub mod filler_detector;
 pub mod model_manager;
 pub mod project_io;
