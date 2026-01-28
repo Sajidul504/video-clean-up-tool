@@ -7,7 +7,7 @@
  * Provides clear feedback during long-running export operations.
  */
 
-import { FolderOpen, X, Loader2 } from "lucide-react";
+import { Copy, X, Loader2, Check } from "lucide-react";
 import type { ExportProgress as ExportProgressType } from "../types/export-progress";
 import { Progress } from "./ui/progress";
 import {
@@ -69,6 +69,7 @@ export function ExportProgressModal({
   const isCompleted = progress?.stage === "completed";
   const progressPercent = progress?.progress ?? 0;
   const stage = progress?.stage ?? "preparing";
+  const [copied, setCopied] = useState(false);
 
   /**
    * Format seconds into human-readable time string.
@@ -90,17 +91,17 @@ export function ExportProgressModal({
   };
 
   /**
-   * Open file in system file manager.
-   * Uses Tauri's opener plugin to reveal the file.
+   * Copy output path to clipboard and show confirmation.
    */
-  const handleOpenLocation = async () => {
+  const handleCopyPath = async () => {
     if (outputPath) {
       try {
-        const { open } = await import("@tauri-apps/plugin-opener");
-        // The opener plugin opens/reveals files in the system file manager
-        await open(outputPath);
+        await navigator.clipboard.writeText(outputPath);
+        setCopied(true);
+        // Reset copied state after 2 seconds
+        setTimeout(() => setCopied(false), 2000);
       } catch (error) {
-        console.error("Failed to open location:", error);
+        console.error("Failed to copy path:", error);
       }
     }
   };
@@ -211,9 +212,18 @@ export function ExportProgressModal({
               Cancel Export
             </Button>
           ) : (
-            <Button onClick={handleOpenLocation}>
-              <FolderOpen className="w-4 h-4 mr-2" />
-              Open in Folder
+            <Button onClick={handleCopyPath}>
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4 mr-2" />
+                  Copied!
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4 mr-2" />
+                  Copy Path
+                </>
+              )}
             </Button>
           )}
         </DialogFooter>
