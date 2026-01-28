@@ -13,8 +13,9 @@ use crate::services::{
     self, audio_processor, filler_detector, model_manager, project_io, segment_analyzer, settings, transcription,
     video_stitcher,
 };
-use crate::models::VideoMetadata;
+use crate::models::{VideoMetadata, ExportSegment};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{Arc, AtomicBool, Ordering};
 use std::thread;
 use tauri::{AppHandle, Emitter};
 use tokio::runtime::Runtime;
@@ -594,4 +595,80 @@ pub async fn autosave_project(project_data: Value) -> Result<String, String> {
     crash_recovery::create_lock_file()?;
 
     Ok(autosave_path)
+}
+
+// ============================================================================
+// EXPORT COMMANDS
+// ============================================================================
+
+/// Export video with transcript cuts applied
+///
+/// Takes active segments from the transcript and creates a continuous
+/// video file with all deleted segments removed. Returns immediately
+/// and emits progress events during encoding.
+///
+/// # Arguments
+/// * `segments` - List of active (non-deleted) segments to export
+/// * `output_path` - Path for the final exported video
+/// * `resolution` - Optional target resolution (width, height)
+/// * `app` - Tauri AppHandle for emitting events
+///
+/// # Events Emitted
+/// - `export-progress` - Progress updates during encoding
+/// - `export-complete` - Export succeeded with StitchResult
+/// - `export-cancelled` - Export was cancelled by user
+/// - `export-error` - Export failed with error message
+#[tauri::command]
+pub fn export_video(
+    segments: Vec<ExportSegment>,
+    output_path: String,
+    resolution: Option<(u32, u32)>,
+    app: AppHandle,
+) -> Result<(), String> {
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+
+    // Store cancel flag globally for cancellation
+    video_stitcher::set_export_cancel_flag(cancel_flag.clone());
+
+    // Spawn background thread for export (ultra-low-latency pattern)
+    thread::spawn(move || {
+        // Emit start event
+        let _ = app.emit("export-progress", crate::models::ExportProgress {
+            stage: "preparing".to_string(),
+            progress: 0,
+            current_frame: None,
+            total_frames: None,
+            estimated_time_remaining: None,
+            message: Some("Preparing export...".to_string()),
+        });
+
+        match video_stitcher::export_video_from_segments(segments, output_path, resolution, cancel_flag, &app) {
+            Ok(result) => {
+                let _ = app.emit("export-complete", result);
+            }
+            Err(e) if e.contains("cancelled") => {
+                let _ = app.emit("export-cancelled", ());
+            }
+            Err(e) => {
+                let _ = app.emit("export-error", e);
+            }
+        }
+    });
+
+    Ok(())
+}
+
+/// Cancel ongoing export operation
+///
+/// Signals the export thread to stop processing. The FFmpeg process
+/// will be killed and any partial output file will be deleted.
+///
+/// # Events Emitted
+/// - `export-cancelled` - When export is successfully cancelled
+#[tauri::command]
+pub fn cancel_export() -> Result<(), String> {
+    if let Some(flag) = video_stitcher::get_export_cancel_flag() {
+        flag.store(true, Ordering::SeqCst);
+    }
+    Ok(())
 }

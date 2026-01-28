@@ -62,6 +62,8 @@ pub fn run() {
             commands::create_session_lock,
             commands::remove_session_lock,
             commands::autosave_project,
+            commands::export_video,
+            commands::cancel_export,
         ])
         .setup(|app| {
             use tauri::Manager;
