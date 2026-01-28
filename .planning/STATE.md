@@ -10,16 +10,16 @@ See: .planning/PROJECT.md (updated 2025-01-27)
 ## Current Position
 
 Phase: 4 of 5 (Project Persistence)
-Plan: 4 of 5 in current phase
+Plan: 3 of 5 in current phase
 Status: In progress
-Last activity: 2026-01-28 — Completed 04-04 (Crash Recovery)
+Last activity: 2026-01-28 — Completed 04-03 (Project Management UI)
 
-Progress: [█████████░] 80%
+Progress: [████████░░] 70%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 31
+- Total plans completed: 30
 - Average duration: 2min
 - Total execution time: 1.0 hours
 
@@ -30,10 +30,10 @@ Progress: [█████████░] 80%
 | 1. Transcript Editor | 3/3 | 15min | 5min |
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
 | 3. Undo/Redo | 5/5 | 7min | 1.4min |
-| 4. Project Persistence | 4/5 | 10min | 2.5min |
+| 4. Project Persistence | 3/5 | 8min | 2.7min |
 
 **Recent Trend:**
-- Last 5 plans: 04-01 (2min), 04-02 (2min), 04-04 (3min)
+- Last 3 plans: 04-01 (2min), 04-02 (2min), 04-03 (4min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -141,6 +141,13 @@ Recent decisions affecting current work:
 - 10-entry limit with automatic oldest removal when adding new projects
 - Deduplication: existing project moved to top instead of creating duplicate entry
 
+**From 04-03 (Project Management UI):**
+- Tauri dialog plugin provides native file pickers (better UX than browser dialogs)
+- Combined File menu with Settings in single dropdown (reduced UI clutter)
+- Recent Projects submenu shows up to 10 entries with hover activation
+- Project serialization includes full temporal history for undo/redo persistence
+- useTemporalStore hook provides reactive access to undo/redo state
+
 **From 04-04 (Crash Recovery):**
 - 5-minute stale threshold for lock file validity (prevents false positives on quick restarts)
 - Lock file stored in platform-specific app data directory (via dirs crate)
@@ -159,5 +166,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 04-04 (Crash Recovery)
+Stopped at: Completed 04-03 (Project Management UI)
 Resume file: None
