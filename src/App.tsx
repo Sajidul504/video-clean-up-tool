@@ -127,6 +127,18 @@ function App() {
     });
   }, []);
 
+  // Save undo history on state changes (debounced)
+  const transcriptState = useTranscriptStore();
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      saveUndoHistory().catch((err) => {
+        console.error('[App] Failed to save undo history:', err);
+      });
+    }, 1000); // Debounce 1 second
+
+    return () => clearTimeout(timeoutId);
+  }, [transcriptState]);
+
   // Listen for waveform updates
   useTauriEvent<WaveformData>("waveform-ready", {
     onEvent: setWaveform,
