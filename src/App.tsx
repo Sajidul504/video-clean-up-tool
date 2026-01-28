@@ -33,9 +33,8 @@ import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useProjectAutosave } from "./hooks/useProjectAutosave";
 import { useTranscriptStore } from "./store/transcriptStore";
 import { useTemporalStore } from "./hooks/useTemporalStore";
-import { loadUndoHistory, saveUndoHistory } from "./store/storePersistence";
+import { getLastProjectPath, setLastProjectPath } from "./store/storePersistence";
 import { useRecentProjectsStore } from "./hooks/useRecentProjects";
-import { getLastOpenedProject } from "./store/recentProjectsStore";
 import { saveProjectDialog, writeProjectFile, openProjectDialog } from "./utils/fileDialog";
 import { createVideoClip } from "./models/VideoClip";
 import type { VideoClip, Segment } from "./types";
@@ -210,30 +209,12 @@ function App() {
       .catch((err) => console.error('[App] Failed to get working directory:', err));
   }, []);
 
-  // Load undo history on mount
-  useEffect(() => {
-    loadUndoHistory().catch((err) => {
-      console.error('[App] Failed to load undo history:', err);
-    });
-  }, []);
-
   // Load recent projects on mount
   useEffect(() => {
     recentProjectsStore.loadRecentProjects().catch((err) => {
       console.error('[App] Failed to load recent projects:', err);
     });
   }, []);
-
-  // Save undo history on state changes (debounced)
-  useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      saveUndoHistory().catch((err) => {
-        console.error('[App] Failed to save undo history:', err);
-      });
-    }, 1000); // Debounce 1 second
-
-    return () => clearTimeout(timeoutId);
-  }, [transcriptStore]);
 
   // Check for crash recovery on mount
   useEffect(() => {
@@ -1001,6 +982,9 @@ function App() {
 
       setProjectPath(result.path);
 
+      // Store as last project for auto-load on next startup
+      setLastProjectPath(result.path).catch(console.error);
+
       // Mark manual save to prevent autosave overwriting immediately
       markManualSave();
 
@@ -1029,6 +1013,10 @@ function App() {
       // Restore project state
       setProjectName(projectData.meta.name);
       setProjectPath(result.path);
+
+      // Store as last project for auto-load on next startup
+      setLastProjectPath(result.path).catch(console.error);
+
       setClips(projectData.clips);
 
       if (projectData.transcript) {
@@ -1080,10 +1068,10 @@ function App() {
       }
 
       try {
-        const lastProject = await getLastOpenedProject();
-        if (lastProject) {
-          console.log("[App] Auto-loading last project:", lastProject.name);
-          await handleOpenProject(lastProject.path);
+        const lastProjectPath = await getLastProjectPath();
+        if (lastProjectPath) {
+          console.log("[App] Auto-loading last project from:", lastProjectPath);
+          await handleOpenProject(lastProjectPath);
         }
       } catch (error) {
         console.error("[App] Failed to auto-load last project:", error);
