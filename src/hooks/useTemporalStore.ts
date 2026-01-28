@@ -5,11 +5,11 @@
  * it only returns a reference to the temporal store. Changes to pastStates and
  * futureStates don't trigger component re-renders.
  *
- * This hook uses useStoreWithEqualityFn to provide reactive access, ensuring
- * UI components re-render when undo/redo history changes.
+ * This hook uses Zustand's built-in reactivity with shallow comparison to provide
+ * reactive access, ensuring UI components re-render when undo/redo history changes.
  */
 
-import { useStoreWithEqualityFn } from "zustand/traditional";
+import { useStore } from "zustand";
 import type { TemporalState } from "zundo";
 import { useTranscriptStore } from "./useTranscriptStore";
 import type { TranscriptStore } from "../store/transcriptStore";
@@ -52,8 +52,5 @@ type PartialTranscriptState = Omit<
  * ```
  */
 export function useTemporalStore(): TemporalState<PartialTranscriptState> {
-  return useStoreWithEqualityFn(
-    useTranscriptStore.temporal,
-    (state) => state
-  );
+  return useStore(useTranscriptStore.temporal, (state) => state);
 }
