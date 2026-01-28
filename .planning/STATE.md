@@ -128,6 +128,12 @@ Recent decisions affecting current work:
 - Store permissions must be declared in capabilities file: store:allow-load, store:allow-save, store:allow-set, etc.
 - Load errors logged but non-blocking to prevent app startup failure
 
+**From 04-01 (Rust Backend for Project Persistence):**
+- Atomic write pattern ensures project files never corrupted on crash (temp file + sync + rename)
+- ProjectFile type uses .vep extension with format version "1.0" for future migrations
+- Set<string> serialized to string[] for JSON compatibility
+- Tauri commands use async pattern for consistency with existing IPC commands
+
 **From 04-02 (Recent Projects List):**
 - Tauri store load() requires `{ defaults: {} }` option for TypeScript compatibility
 - Manual `await store.save()` calls instead of autoSave option (follows existing pattern)
