@@ -43,6 +43,15 @@ interface UseExportOptions {
 }
 
 /**
+ * Completion event payload from Rust backend.
+ */
+interface ExportCompletePayload {
+  output_path: string;
+  duration: number;
+  file_size: number;
+}
+
+/**
  * Return type for useExport hook.
  */
 interface UseExportReturn {
@@ -52,10 +61,14 @@ interface UseExportReturn {
   progress: ExportProgress | null;
   /** Error message if export failed */
   exportError: string | null;
+  /** Output file path (available after completion) */
+  exportOutputPath: string | null;
   /** Start export with given options and settings */
   startExport: (options: UseExportOptions, settings: ExportSettings) => Promise<void>;
   /** Cancel the currently running export */
   cancelExport: () => Promise<void>;
+  /** Reset export state after completion */
+  resetExport: () => void;
 }
 
 const SEGMENT_GAP_THRESHOLD = 0.5; // Max gap (seconds) to merge consecutive words
@@ -70,6 +83,7 @@ export function useExport(): UseExportReturn {
   const [isExporting, setIsExporting] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportOutputPath, setExportOutputPath] = useState<string | null>(null);
 
   // Show error toast when export fails
   useEffect(() => {
@@ -157,11 +171,16 @@ export function useExport(): UseExportReturn {
         setProgress(event.payload);
       });
 
-      const unlistenComplete = await listen("export-complete", () => {
+      const unlistenComplete = await listen<ExportCompletePayload>("export-complete", (event) => {
+        setExportOutputPath(event.payload.output_path);
         setIsExporting(false);
-        setProgress({ stage: "completed", progress: 100 });
+        setProgress({
+          stage: "completed",
+          progress: 100,
+          message: "Export complete!",
+        });
         toast.success("Export complete", {
-          description: `Video saved to ${settings.outputPath}`,
+          description: `Video saved to ${event.payload.output_path}`,
         });
         unlistenProgress();
         unlistenComplete();
@@ -215,12 +234,25 @@ export function useExport(): UseExportReturn {
     }
   }, []);
 
+  /**
+   * Reset export state after completion.
+   * Clears all export-related state to prepare for next export.
+   */
+  const resetExport = useCallback(() => {
+    setExportOutputPath(null);
+    setProgress(null);
+    setExportError(null);
+    setIsExporting(false);
+  }, []);
+
   return {
     isExporting,
     progress,
     exportError,
+    exportOutputPath,
     startExport,
     cancelExport,
+    resetExport,
   };
 }
 

@@ -23,6 +23,7 @@ import {
 } from "./ui/dropdown-menu";
 import { Tooltip } from "./ui/tooltip";
 import { ExportSettingsDialog } from "./ExportSettingsDialog";
+import { ExportProgressModal } from "./ExportProgressModal";
 import { useExport } from "../hooks/useExport";
 import type { ExportSettings } from "../types/export-settings";
 import type { TranscriptionWord } from "../types/transcript";
@@ -82,7 +83,7 @@ export function TopBar({
   const [showExportDialog, setShowExportDialog] = useState(false);
 
   // Export hook integration
-  const { isExporting, progress, startExport, cancelExport } = useExport();
+  const { isExporting, progress, exportOutputPath, startExport, cancelExport, resetExport } = useExport();
 
   const handleStartEdit = useCallback(() => {
     setIsEditing(true);
@@ -212,26 +213,6 @@ export function TopBar({
 
         <div className="h-6 w-px bg-border mx-1" />
 
-        {/* Export Progress Badge (visible during export) */}
-        {isExporting && progress && (
-          <Badge variant="secondary" className="text-xs">
-            {progress.stage}: {progress.progress}%
-            {progress.estimatedTimeRemaining && (
-              <span className="ml-1">
-                (~{Math.round(progress.estimatedTimeRemaining / 60)}m)
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={cancelExport}
-              className="ml-1 hover:text-destructive"
-              title="Cancel export"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </Badge>
-        )}
-
         {/* Export Button */}
         <Tooltip content={isExporting ? "Cancel export" : "Export video (Cmd+E)"}>
           <Button
@@ -325,6 +306,15 @@ export function TopBar({
         onStartExport={handleStartExport}
         sourceDuration={videoDuration}
         sourceResolution={videoResolution}
+      />
+
+      {/* Export Progress Modal */}
+      <ExportProgressModal
+        open={isExporting || (progress?.stage === "completed")}
+        progress={progress}
+        outputPath={exportOutputPath}
+        onCancel={cancelExport}
+        onComplete={resetExport}
       />
     </header>
   );
