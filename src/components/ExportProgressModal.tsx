@@ -28,6 +28,8 @@ interface ExportProgressModalProps {
   progress: ExportProgressType | null;
   /** Output file path (available after completion) */
   outputPath: string | null;
+  /** Output file size in bytes (available after completion) */
+  fileSize: number | null;
   /** Called when user clicks cancel */
   onCancel: () => void;
   /** Called when modal is closed after completion */
@@ -60,6 +62,7 @@ export function ExportProgressModal({
   open,
   progress,
   outputPath,
+  fileSize,
   onCancel,
   onComplete,
 }: ExportProgressModalProps) {
@@ -74,6 +77,16 @@ export function ExportProgressModal({
     if (seconds < 60) return `${Math.round(seconds)}s`;
     if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
     return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  };
+
+  /**
+   * Format bytes into human-readable file size string.
+   */
+  const formatFileSize = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
   };
 
   /**
@@ -162,13 +175,24 @@ export function ExportProgressModal({
             </p>
           )}
 
-          {/* Completion details with output path */}
+          {/* Completion details with output path and file size */}
           {isCompleted && outputPath && (
             <div className="rounded-lg bg-muted p-3 space-y-2">
               <p className="text-xs opacity-70">Output location:</p>
               <p className="text-sm font-mono truncate opacity-90" title={outputPath}>
                 {outputPath}
               </p>
+              {fileSize && (
+                <>
+                  <div className="h-px bg-border/50" />
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs opacity-70">File size:</p>
+                    <p className="text-sm font-medium tabular-nums">
+                      {formatFileSize(fileSize)}
+                    </p>
+                  </div>
+                </>
+              )}
             </div>
           )}
 

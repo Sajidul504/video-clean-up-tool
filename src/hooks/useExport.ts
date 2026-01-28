@@ -93,6 +93,8 @@ interface UseExportReturn {
   exportError: ExportError | null;
   /** Output file path (available after completion) */
   exportOutputPath: string | null;
+  /** Output file size in bytes (available after completion) */
+  exportFileSize: number | null;
   /** Validate export conditions before starting */
   validateExport: (options: UseExportOptions, settings: ExportSettings) => ExportValidation;
   /** Start export with given options and settings */
@@ -207,6 +209,7 @@ export function useExport(): UseExportReturn {
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [exportErrorStr, setExportErrorStr] = useState<string | null>(null);
   const [exportOutputPath, setExportOutputPath] = useState<string | null>(null);
+  const [exportFileSize, setExportFileSize] = useState<number | null>(null);
 
   // Deserialize error for external consumption
   const exportError = deserializeError(exportErrorStr);
@@ -388,6 +391,7 @@ export function useExport(): UseExportReturn {
 
       const unlistenComplete = await listen<ExportCompletePayload>("export-complete", (event) => {
         setExportOutputPath(event.payload.output_path);
+        setExportFileSize(event.payload.file_size);
         setIsExporting(false);
         setProgress({
           stage: "completed",
@@ -457,6 +461,7 @@ export function useExport(): UseExportReturn {
    */
   const resetExport = useCallback(() => {
     setExportOutputPath(null);
+    setExportFileSize(null);
     setProgress(null);
     setExportErrorStr(null);
     setIsExporting(false);
@@ -467,6 +472,7 @@ export function useExport(): UseExportReturn {
     progress,
     exportError,
     exportOutputPath,
+    exportFileSize,
     validateExport,
     startExport,
     cancelExport,

@@ -83,7 +83,7 @@ export function TopBar({
   const [showExportDialog, setShowExportDialog] = useState(false);
 
   // Export hook integration
-  const { isExporting, progress, exportOutputPath, startExport, cancelExport, resetExport } = useExport();
+  const { isExporting, progress, exportOutputPath, exportFileSize, startExport, cancelExport, resetExport } = useExport();
 
   const handleStartEdit = useCallback(() => {
     setIsEditing(true);
@@ -313,6 +313,7 @@ export function TopBar({
         open={isExporting || (progress?.stage === "completed")}
         progress={progress}
         outputPath={exportOutputPath}
+        fileSize={exportFileSize}
         onCancel={cancelExport}
         onComplete={resetExport}
       />
