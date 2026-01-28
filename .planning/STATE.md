@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2025-01-27)
 
 **Core value:** Text is the source of truth — delete a word from the transcript, and that video segment disappears
-**Current focus:** Phase 5 - Export
+**Current focus:** Phase 5 - Export COMPLETE
 
 ## Current Position
 
-Phase: 5 of 5 (Export)
-Plan: 3 of 4 in current phase
-Status: In progress (Wave 2)
-Last activity: 2026-01-28 — Completed 05-02 (Export Settings UI) with UI refinements
+Phase: 5 of 5 (Export) - COMPLETE
+Plan: 4 of 4
+Status: Complete
+Last activity: 2026-01-28 — Completed 05-04 (Error Handling)
 
-Progress: [██████████] 90%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 34
-- Average duration: 2min
-- Total execution time: 1.2 hours
+- Total plans completed: 38
+- Average duration: 2.5min
+- Total execution time: 1.5 hours
 
 **By Phase:**
 
@@ -31,10 +31,10 @@ Progress: [██████████] 90%
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
 | 3. Undo/Redo | 5/5 | 7min | 1.4min |
 | 4. Project Persistence | 5/5 | 12min | 2.4min |
-| 5. Export | 2/4 | 8min | 4min |
+| 5. Export | 4/4 | 16min | 4min |
 
 **Recent Trend:**
-- Last 3 plans: 04-05 (4min), 05-01 (5min), 05-02 (3min)
+- Last 3 plans: 05-02 (3min), 05-03 (5min), 05-04 (8min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -177,7 +177,21 @@ Recent decisions affecting current work:
 - File size estimation formula: (bitrate * resolutionMultiplier * duration) / 8 = MB
 - Segment gap threshold of 0.5s merges consecutive active words into single export segment
 - Native file save dialog via @tauri-apps/plugin-dialog save() function
-- Temporary progress Badge in TopBar (replaced by ExportProgressModal in 05-03)
+
+**From 05-03 (Export Progress Modal):**
+- Modal prevents closing during export via handleClose guard function
+- Completion state persists until user manually closes (auto-reset on close)
+- Output path captured from export-complete event payload (output_path, duration, file_size)
+- Progress Badge removed from TopBar in favor of full modal experience
+- "Open in Folder" action uses Tauri dialog plugin with directory path
+
+**From 05-04 (Error Handling):**
+- ExportError interface with code, message, details, recoverable fields
+- Error classification function converts technical errors to user-friendly messages
+- ExportErrorCode type: NO_ACTIVE_CONTENT, INVALID_OUTPUT_PATH, FFMPEG_ERROR, DISK_FULL, PERMISSION_DENIED, UNKNOWN_ERROR
+- Error stored as serialized JSON string in state, deserialized for external consumption
+- Pre-export validation function checks video path, output path, and active content
+- All errors except FFMPEG_ERROR are recoverable
 
 ### Pending Todos
 
@@ -190,5 +204,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Wave 1 checkpoint verified, ready to start Wave 2 (05-03 Export Progress Modal)
+Stopped at: Phase 05 (Export) complete - all 4 plans finished
 Resume file: None
