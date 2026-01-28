@@ -44,19 +44,13 @@ export function useKeyboardShortcuts() {
 
         if (e.shiftKey) {
           // Redo: Cmd+Shift+Z or Ctrl+Shift+Z
-          console.log("Redo triggered, futureStates:", futureStates.length);
           if (futureStates.length > 0) {
             redo();
-          } else {
-            console.log("Nothing to redo");
           }
         } else {
           // Undo: Cmd+Z or Ctrl+Z
-          console.log("Undo triggered, pastStates:", pastStates.length);
           if (pastStates.length > 0) {
             undo();
-          } else {
-            console.log("Nothing to undo");
           }
         }
       }
