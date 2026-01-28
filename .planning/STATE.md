@@ -5,21 +5,21 @@
 See: .planning/PROJECT.md (updated 2025-01-27)
 
 **Core value:** Text is the source of truth — delete a word from the transcript, and that video segment disappears
-**Current focus:** Phase 3 - Undo/Redo
+**Current focus:** Phase 4 - Project Persistence
 
 ## Current Position
 
-Phase: 3 of 5 (Undo/Redo)
-Plan: 5 of 5 in current phase
-Status: Phase complete
-Last activity: 2026-01-27 — Completed 03-05 (Persistence Integration)
+Phase: 4 of 5 (Project Persistence)
+Plan: 2 of 5 in current phase
+Status: In progress
+Last activity: 2026-01-28 — Completed 04-02 (Recent Projects List)
 
-Progress: [██████░░░░] 60%
+Progress: [███████░░░] 65%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 27
+- Total plans completed: 28
 - Average duration: 2min
 - Total execution time: 0.9 hours
 
@@ -30,9 +30,10 @@ Progress: [██████░░░░] 60%
 | 1. Transcript Editor | 3/3 | 15min | 5min |
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
 | 3. Undo/Redo | 5/5 | 7min | 1.4min |
+| 4. Project Persistence | 2/5 | 4min | 2min |
 
 **Recent Trend:**
-- Last 5 plans: 03-01 (2min), 03-03 (1min), 03-04 (3min), 03-05 (5min)
+- Last 5 plans: 04-01 (2min), 04-02 (2min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -127,6 +128,13 @@ Recent decisions affecting current work:
 - Store permissions must be declared in capabilities file: store:allow-load, store:allow-save, store:allow-set, etc.
 - Load errors logged but non-blocking to prevent app startup failure
 
+**From 04-02 (Recent Projects List):**
+- Tauri store load() requires `{ defaults: {} }` option for TypeScript compatibility
+- Manual `await store.save()` calls instead of autoSave option (follows existing pattern)
+- Recent projects stored in app-data.json (shared file with transcript undo history)
+- 10-entry limit with automatic oldest removal when adding new projects
+- Deduplication: existing project moved to top instead of creating duplicate entry
+
 ### Pending Todos
 
 None yet.
@@ -137,6 +145,6 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-01-27
-Stopped at: Completed 03-05 (Persistence Integration), Phase 3 complete - all 5 plans finished
+Last session: 2026-01-28
+Stopped at: Completed 04-02 (Recent Projects List)
 Resume file: None
