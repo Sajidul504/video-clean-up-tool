@@ -47,8 +47,9 @@ interface TranscriptActions {
 
 /**
  * Combined store interface
+ * Exported for use with TemporalState typing in hooks
  */
-type TranscriptStore = TranscriptState & TranscriptActions;
+export type TranscriptStore = TranscriptState & TranscriptActions;
 
 /**
  * Initial state
