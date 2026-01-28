@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2025-01-27)
 
 **Core value:** Text is the source of truth — delete a word from the transcript, and that video segment disappears
-**Current focus:** Phase 4 - Project Persistence
+**Current focus:** Phase 5 - Export
 
 ## Current Position
 
-Phase: 4 of 5 (Project Persistence)
-Plan: 5 of 5 in current phase
-Status: Phase complete
-Last activity: 2026-01-28 — Completed 04-05 (Autosave)
+Phase: 5 of 5 (Export)
+Plan: 1 of 4 in current phase
+Status: In progress
+Last activity: 2026-01-28 — Completed 05-01 (Video Export Backend)
 
-Progress: [█████████░] 80%
+Progress: [█████████░] 83%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 32
+- Total plans completed: 33
 - Average duration: 2min
-- Total execution time: 1.1 hours
+- Total execution time: 1.2 hours
 
 **By Phase:**
 
@@ -31,9 +31,10 @@ Progress: [█████████░] 80%
 | 2. Timeline Sync & Preview | 12/12 | 24min | 2min |
 | 3. Undo/Redo | 5/5 | 7min | 1.4min |
 | 4. Project Persistence | 5/5 | 12min | 2.4min |
+| 5. Export | 1/4 | 5min | 5min |
 
 **Recent Trend:**
-- Last 3 plans: 04-03 (4min), 04-04 (3min), 04-05 (4min)
+- Last 3 plans: 04-05 (4min), 05-01 (5min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -163,6 +164,13 @@ Recent decisions affecting current work:
 - useRef pattern solves dependency cycle between useAnalysis and useProjectAutosave
 - Autosave triggered automatically after transcription and analysis completion
 
+**From 05-01 (Video Export Backend):**
+- ExportSegment type defined in models/mod.rs for IPC serialization (video_path, start_time, end_time, duration)
+- FFmpeg concat demuxer with inpoint/outpoint for precise segment extraction without re-encoding
+- Cancellation via global AtomicBool flag shared between command and service modules
+- Progress events use existing ExportProgress type with stage, progress, ETA fields
+- Event names: export-progress, export-complete, export-cancelled, export-error
+
 ### Pending Todos
 
 None yet.
@@ -174,5 +182,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 04-05 (Autosave)
+Stopped at: Completed 05-01 (Video Export Backend)
 Resume file: None
