@@ -449,12 +449,15 @@ function App() {
     const all = [...activeContentSegments, ...analysis.segments, ...transcriptCuts];
     all.sort((a, b) => a.startTime - b.startTime);
 
+    const EPSILON = 0.001; // Small tolerance for floating point precision
     const merged: Segment[] = [];
     for (const seg of all) {
       const last = merged[merged.length - 1];
-      if (!last || seg.startTime > last.endTime) {
+      // Use >= to treat adjacent segments as separate (not overlapping)
+      if (!last || seg.startTime >= last.endTime - EPSILON) {
         merged.push({ ...seg });
       } else {
+        // Segments overlap - merge them
         last.endTime = Math.max(last.endTime, seg.endTime);
         if (!seg.isActive || !last.isActive) {
           last.isActive = false;
@@ -649,6 +652,20 @@ function App() {
       }
     }
     return originalTime - removedOffset;
+  }, [removedSegments]);
+
+  // Convert effective time to original time (for scrubber display)
+  const convertToOriginalTime = useCallback((effectiveTime: number): number => {
+    let addedOffset = 0;
+    for (const seg of removedSegments) {
+      if (effectiveTime + addedOffset < seg.start) {
+        break;
+      }
+      addedOffset += seg.end - seg.start;
+    }
+    const result = effectiveTime + addedOffset;
+    console.log('[App] convertToOriginalTime:', effectiveTime, '->', result, 'removedSegments:', removedSegments.length);
+    return result;
   }, [removedSegments]);
 
   // Handle seek
@@ -873,11 +890,11 @@ function App() {
       {/* Bottom - Timeline */}
       <Timeline
         duration={duration}
-        currentTime={currentTime}
+        currentTime={convertToOriginalTime(currentTime)}
         waveform={waveform}
         segments={effectiveSegments}
         zoom={zoom}
-        onSeek={handleSeek}
+        onSeek={handleTranscriptSeek}
         onSegmentToggle={handleSegmentToggle}
         onZoomChange={handleZoomChange}
         clipBoundaries={[]} // No clip boundaries - single continuous video

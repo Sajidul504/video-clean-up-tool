@@ -135,9 +135,22 @@ export function VideoPlayer({
     const video = videoRef.current;
     if (!video) return;
 
-    // Update time when not playing
-    if (!isPlaying && Math.abs(video.currentTime - currentTime) > 0.1) {
-      video.currentTime = currentTime;
+    // Convert effective time to original time for video seeking
+    // (currentTime is effective time with deletions removed, video needs original time)
+    let originalTime = currentTime;
+    for (const seg of removedSegments) {
+      if (seg.start <= originalTime) {
+        originalTime += seg.end - seg.start;
+      } else {
+        break;
+      }
+    }
+
+    console.log('[VideoPlayer] Sync: currentTime (effective)=', currentTime, 'originalTime=', originalTime, 'video.currentTime=', video.currentTime);
+
+    // Update time when not playing or when seeking
+    if (!isPlaying && Math.abs(video.currentTime - originalTime) > 0.1) {
+      video.currentTime = originalTime;
     }
 
     // Sync play state
@@ -151,13 +164,23 @@ export function VideoPlayer({
 
     // Update playback speed
     video.playbackRate = playbackSpeed;
-  }, [currentTime, isPlaying, playbackSpeed]);
+  }, [currentTime, isPlaying, playbackSpeed, removedSegments]);
 
   // Handle time updates from video element
   const handleTimeUpdate = useCallback(() => {
     if (!videoRef.current) return;
 
     let time = videoRef.current.currentTime;
+
+    // Check if we're in a deleted segment - if so, skip to the end
+    for (const seg of removedSegments) {
+      if (time >= seg.start && time < seg.end) {
+        // We're in a deleted segment, seek to the end
+        console.log('[VideoPlayer] In deleted segment, skipping to', seg.end);
+        videoRef.current.currentTime = seg.end;
+        return;
+      }
+    }
 
     // Adjust for removed segments
     let removedOffset = 0;
@@ -169,7 +192,9 @@ export function VideoPlayer({
     }
 
     const adjustedTime = Math.max(0, time - removedOffset);
+    console.log('[VideoPlayer] Time update: time=', time, 'adjustedTime=', adjustedTime, 'currentTimeRef=', currentTimeRef.current);
     if (Math.abs(adjustedTime - currentTimeRef.current) > 0.01) {
+      console.log('[VideoPlayer] Reporting time update:', adjustedTime);
       onTimeUpdateRef.current?.(adjustedTime);
     }
   }, [removedSegments]);
