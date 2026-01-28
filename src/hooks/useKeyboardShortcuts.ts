@@ -34,7 +34,7 @@ export function useKeyboardShortcuts() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Platform detection: Mac uses metaKey (Cmd), Windows/Linux use ctrlKey
-      const isMac = navigator.platform.toUpperCase().indexOf("MAC") >= 0;
+      const isMac = /mac|iphone|ipad|ipod/i.test(navigator.platform);
       const modifierKey = isMac ? e.metaKey : e.ctrlKey;
 
       // Check for Z key with modifier
@@ -44,13 +44,19 @@ export function useKeyboardShortcuts() {
 
         if (e.shiftKey) {
           // Redo: Cmd+Shift+Z or Ctrl+Shift+Z
+          console.log("Redo triggered, futureStates:", futureStates.length);
           if (futureStates.length > 0) {
             redo();
+          } else {
+            console.log("Nothing to redo");
           }
         } else {
           // Undo: Cmd+Z or Ctrl+Z
+          console.log("Undo triggered, pastStates:", pastStates.length);
           if (pastStates.length > 0) {
             undo();
+          } else {
+            console.log("Nothing to undo");
           }
         }
       }
