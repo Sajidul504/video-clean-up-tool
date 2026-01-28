@@ -94,3 +94,11 @@ export async function updateRecentProjectName(path: string, name: string): Promi
   await store.set(RECENT_PROJECTS_KEY, updated);
   await store.save();
 }
+
+/**
+ * Get the last opened project (first in list, most recent)
+ */
+export async function getLastOpenedProject(): Promise<RecentProject | null> {
+  const recent = await getRecentProjects();
+  return recent.length > 0 ? recent[0] : null;
+}

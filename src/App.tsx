@@ -35,6 +35,7 @@ import { useTranscriptStore } from "./store/transcriptStore";
 import { useTemporalStore } from "./hooks/useTemporalStore";
 import { loadUndoHistory, saveUndoHistory } from "./store/storePersistence";
 import { useRecentProjectsStore } from "./hooks/useRecentProjects";
+import { getLastOpenedProject } from "./store/recentProjectsStore";
 import { saveProjectDialog, writeProjectFile, openProjectDialog } from "./utils/fileDialog";
 import { createVideoClip } from "./models/VideoClip";
 import type { VideoClip, Segment } from "./types";
@@ -1063,6 +1064,34 @@ function App() {
       console.error("Failed to open project:", error);
     }
   }, [setTranscript, transcriptStore, recentProjectsStore]);
+
+  // Auto-load last project on mount (if no crash recovery)
+  // Runs after handleOpenProject is defined
+  useEffect(() => {
+    const autoLoadLastProject = async () => {
+      // Skip if crash recovery is available (let user choose)
+      if (crashRecoveryAvailable) {
+        return;
+      }
+
+      // Skip if user already opened a project manually
+      if (projectPath !== null) {
+        return;
+      }
+
+      try {
+        const lastProject = await getLastOpenedProject();
+        if (lastProject) {
+          console.log("[App] Auto-loading last project:", lastProject.name);
+          await handleOpenProject(lastProject.path);
+        }
+      } catch (error) {
+        console.error("[App] Failed to auto-load last project:", error);
+      }
+    };
+
+    autoLoadLastProject();
+  }, [crashRecoveryAvailable, projectPath, handleOpenProject]);
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
