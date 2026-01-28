@@ -238,7 +238,7 @@ export function TopBar({
         <Tooltip content={isExporting ? "Cancel export" : "Export video (Cmd+E)"}>
           <Button
             onClick={handleExportClick}
-            disabled={!hasActiveClip && !isExporting}
+            disabled={!videoPath && !isExporting}
             size="sm"
             variant={isExporting ? "destructive" : "default"}
             className="gap-2"
