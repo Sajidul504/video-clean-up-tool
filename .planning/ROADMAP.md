@@ -142,14 +142,14 @@ Plans:
 5. Recent projects list shows previously opened projects for quick access
 6. App detects crash on startup and offers recovered project version
 
-**Plans**: TBD
+**Plans**: 5 plans in 3 waves
 
 Plans:
-- [ ] 04-01: Implement atomic project file save/load with Rust service
-- [ ] 04-02: Create project file format (project.json, transcript.json, edits.json)
-- [ ] 04-03: Add new project creation with metadata (name, description)
-- [ ] 04-04: Implement recent projects list and file menu integration
-- [ ] 04-05: Add autosave files and crash recovery detection on startup
+- [ ] 04-01-PLAN.md — Atomic project file save/load with Rust service
+- [ ] 04-02-PLAN.md — Recent projects list with Tauri store
+- [ ] 04-03-PLAN.md — New project dialog and File menu integration
+- [ ] 04-04-PLAN.md — Crash recovery with lock file pattern
+- [ ] 04-05-PLAN.md — Autosave with change detection
 
 ### Phase 5: Export
 
@@ -184,5 +184,5 @@ Phases execute in numeric order: 0.5 -> 1 -> 2 -> 3 -> 4 -> 5
 | 1. Transcript Editor | 3/3 | Complete | 2026-01-27 |
 | 2. Timeline Sync & Preview | 12/12 | Complete | 2026-01-27 |
 | 3. Undo/Redo | 5/5 | Complete | 2026-01-27 |
-| 4. Project Persistence | 0/5 | Not started | - |
+| 4. Project Persistence | 0/5 | Ready | 2026-01-27 |
 | 5. Export | 0/4 | Not started | - |
