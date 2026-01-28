@@ -32,3 +32,6 @@ export type {
 
 // Error types
 export type { AppError, createAppError } from "./error";
+
+// Project file types
+export type { ProjectFile, isValidProjectFile, createProjectFile } from "./project-file";
