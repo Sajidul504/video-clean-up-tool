@@ -4,7 +4,7 @@
  * keeping originals untouched for final export.
  */
 
-use ffmpeg_next as ffmpeg;
+// FFmpeg is used via CLI (Command) - no library linking needed
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -319,32 +319,31 @@ fn create_concat_file(video_paths: &[String]) -> Result<String, String> {
     Ok(concat_str.to_string())
 }
 
-/// Get duration of a video file in seconds
+/// Get duration of a video file in seconds using ffprobe
 pub fn get_video_duration(video_path: &str) -> Result<f64, String> {
     if !Path::new(video_path).exists() {
         return Err(format!("Video file not found: {}", video_path));
     }
 
-    ffmpeg::init()
-        .map_err(|e| format!("Failed to initialize FFmpeg: {}", e))?;
+    let output = Command::new("ffprobe")
+        .args([
+            "-v", "quiet",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            video_path,
+        ])
+        .output()
+        .map_err(|e| format!("Failed to run ffprobe: {}", e))?;
 
-    let input = ffmpeg::format::input(video_path)
-        .map_err(|e| format!("Failed to open video: {}", e))?;
-
-    // duration is in microseconds (AV_TIME_BASE = 1000000)
-    let duration_micros = input.duration();
-    if duration_micros > 0 {
-        Ok(duration_micros as f64 / 1_000_000.0)
-    } else {
-        // Fallback to video stream duration if container duration is 0
-        let stream = input.streams()
-            .best(ffmpeg::media::Type::Video)
-            .ok_or("No video stream found")?;
-
-        // Convert from stream timebase to seconds
-        let tb = stream.time_base();
-        Ok(stream.duration() as f64 * tb.numerator() as f64 / tb.denominator() as f64)
+    if !output.status.success() {
+        return Err("Failed to get video duration".to_string());
     }
+
+    let duration_str = String::from_utf8_lossy(&output.stdout);
+    duration_str
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Invalid duration value".to_string())
 }
 
 // ============================================================================

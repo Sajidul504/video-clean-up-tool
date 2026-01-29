@@ -7,6 +7,7 @@
  * Provides clear feedback during long-running export operations.
  */
 
+import { useState } from "react";
 import { Copy, X, Loader2, Check } from "lucide-react";
 import type { ExportProgress as ExportProgressType } from "../types/export-progress";
 import { Progress } from "./ui/progress";
