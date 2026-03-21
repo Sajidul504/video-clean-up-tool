@@ -8,7 +8,7 @@
  * - Error handling
  */
 
-use video_editor_ml::services;
+use cutclean::services;
 
 // ============================================================================
 // VIDEO PROCESSING COMMANDS (SYNC)

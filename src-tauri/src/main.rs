@@ -4,5 +4,5 @@
  */
 
 fn main() {
-    video_editor_ml::run()
+    cutclean::run()
 }

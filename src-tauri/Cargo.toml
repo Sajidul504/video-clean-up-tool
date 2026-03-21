@@ -1,5 +1,5 @@
 [package]
-name = "video-editor-ml"
+name = "cutclean"
 version = "0.1.0"
 description = "A desktop Descript alternative for automatic filler word and silence removal from videos"
 authors = ["you"]

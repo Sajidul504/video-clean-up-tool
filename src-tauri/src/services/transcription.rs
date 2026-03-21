@@ -199,7 +199,7 @@ pub fn get_models_dir() -> Result<PathBuf, String> {
         .ok_or("Failed to get app data directory")?;
 
     let models_dir = app_dir
-        .join("video-editor-ml")
+        .join("cutclean")
         .join("whisper-models");
 
     // Create directory if it doesn't exist

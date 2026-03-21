@@ -7,7 +7,7 @@
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 
-export const PROJECT_FILTER = { name: "Video Editor Project", extensions: ["vep"] };
+export const PROJECT_FILTER = { name: "CutClean Project", extensions: ["vep"] };
 
 /**
  * Show save dialog and write project file

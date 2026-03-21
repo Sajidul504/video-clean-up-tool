@@ -19,7 +19,7 @@ pub fn app_data_dir() -> Result<PathBuf, String> {
     let data_dir = dirs::data_local_dir()
         .ok_or("Failed to get data directory")?;
 
-    let app_dir = data_dir.join("video-editor-ml");
+    let app_dir = data_dir.join("cutclean");
     fs::create_dir_all(&app_dir)
         .map_err(|e| format!("Failed to create app directory: {}", e))?;
 

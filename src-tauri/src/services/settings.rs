@@ -41,7 +41,7 @@ fn default_theme() -> ThemeMode {
 fn get_settings_path() -> Result<PathBuf, String> {
     let app_dir = dirs::data_local_dir()
         .ok_or("Failed to get app data directory")?;
-    let settings_dir = app_dir.join("video-editor-ml");
+    let settings_dir = app_dir.join("cutclean");
     fs::create_dir_all(&settings_dir)
         .map_err(|e| format!("Failed to create settings directory: {}", e))?;
     Ok(settings_dir.join(SETTINGS_FILE))

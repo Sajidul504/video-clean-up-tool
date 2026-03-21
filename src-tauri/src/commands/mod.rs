@@ -86,7 +86,7 @@ pub fn stitch_videos(
 }
 
 /// Get the working directory for storing imported videos and working files
-/// Returns the path to a "video-editor-ml" folder in user's Documents
+/// Returns the path to a "cutclean" folder in user's Documents
 #[tauri::command]
 pub fn get_working_dir() -> Result<String, String> {
     use std::path::PathBuf;
@@ -94,7 +94,7 @@ pub fn get_working_dir() -> Result<String, String> {
     let docs_dir = dirs::document_dir()
         .ok_or("Failed to get Documents directory")?;
 
-    let working_dir = docs_dir.join("video-editor-ml");
+    let working_dir = docs_dir.join("cutclean");
 
     // Create directories if they don't exist
     std::fs::create_dir_all(&working_dir)

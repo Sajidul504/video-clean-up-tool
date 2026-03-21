@@ -3,7 +3,7 @@
  * status: PRODUCTION_READY
  * source: PHASE 4: Project Persistence
  *
- * Video Editor Project (.vep) file format v1.0
+ * CutClean Project (.vep) file format v1.0
  * Defines the structure for saving/loading projects atomically.
  */
 
@@ -12,7 +12,7 @@ import type { ExportSettings } from "./export-settings";
 import type { Paragraph, TranscriptionWord } from "./transcript";
 
 /**
- * Video Editor Project (.vep) file format version 1.0
+ * CutClean Project (.vep) file format version 1.0
  *
  * This is the complete project state that gets persisted to disk.
  * All timestamps are ISO 8601 strings for JSON compatibility.
