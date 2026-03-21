@@ -69,8 +69,8 @@ You just recorded a great video, but it's full of "um", "uh", "like", and awkwar
 
 ```bash
 # Clone the repo
-git clone https://github.com/your-username/cutclean.git
-cd cutclean
+git clone https://github.com/dennisrongo/cut-clean.git
+cd cut-clean
 
 # Install dependencies
 npm install
