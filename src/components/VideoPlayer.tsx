@@ -7,6 +7,10 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { Play, Pause, Volume2, Maximize, Loader2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
+import { toEditedTime } from "@utils/edit-ranges";
+
+/** Seeking can land this much before the requested time */
+const SEEK_TOLERANCE = 0.02;
 
 interface VideoPlayerProps {
   videoSrc: string;
@@ -168,46 +172,41 @@ export function VideoPlayer({
   const handleTimeUpdate = useCallback(() => {
     if (!videoRef.current) return;
 
-    let time = videoRef.current.currentTime;
-
-    // Check if we're in a deleted segment - if so, skip to the end
-    for (const seg of removedSegments) {
-      if (time >= seg.start && time < seg.end) {
-        // We're in a deleted segment, seek to the end
-        videoRef.current.currentTime = seg.end;
-        return;
-      }
-    }
-
-    // Adjust for removed segments
-    let removedOffset = 0;
-    for (const seg of removedSegments) {
-      if (time < seg.start) {
-        break;
-      }
-      removedOffset += seg.end - seg.start;
-    }
-
-    const adjustedTime = Math.max(0, time - removedOffset);
+    const adjustedTime = toEditedTime(videoRef.current.currentTime, removedSegments);
     if (Math.abs(adjustedTime - currentTimeRef.current) > 0.01) {
       onTimeUpdateRef.current?.(adjustedTime);
     }
   }, [removedSegments]);
 
-  // Update scrubber via CSS variable for 60fps updates
+  // While playing, skip removed segments and update the scrubber on every frame.
+  // "timeupdate" events come only about 4 times per second, which would let the
+  // start of each removed segment be heard.
   useEffect(() => {
-    if (!isPlaying || !scrubberContainerRef.current) return;
+    if (!isPlaying) return;
 
-    const updateScrubber = () => {
-      if (!videoRef.current) return;
-      const pct = duration > 0 ? (videoRef.current.currentTime / duration) * 100 : 0;
-      scrubberContainerRef.current!.style.setProperty("--scrubber-pos", `${pct}%`);
-      requestAnimationFrame(updateScrubber);
+    let rafId = 0;
+    const update = () => {
+      rafId = requestAnimationFrame(update);
+      const video = videoRef.current;
+      if (!video) return;
+
+      const time = video.currentTime;
+      if (!video.seeking && !video.ended) {
+        const removed = removedSegments.find(
+          (seg) => time >= seg.start && time < seg.end - SEEK_TOLERANCE
+        );
+        if (removed) {
+          video.currentTime = removed.end;
+        }
+      }
+
+      const pct = effectiveDuration > 0 ? (toEditedTime(time, removedSegments) / effectiveDuration) * 100 : 0;
+      scrubberContainerRef.current?.style.setProperty("--scrubber-pos", `${pct}%`);
     };
-    const rafId = requestAnimationFrame(updateScrubber);
+    rafId = requestAnimationFrame(update);
 
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, duration]);
+  }, [isPlaying, effectiveDuration, removedSegments]);
 
   // Handle video events
   useEffect(() => {

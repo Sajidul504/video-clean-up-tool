@@ -9,7 +9,7 @@
 use crate::services::audio_processor::{SilenceSegment, AudioAnalysisResult};
 use crate::services::filler_detector::{FillerWordDetection, FillerType};
 use serde::{Deserialize, Serialize};
-use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
 
 /// Timeline segment for the editor
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,7 +37,8 @@ pub struct TimelineSegment {
 }
 
 /// Type of timeline segment
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SegmentType {
     /// Filler word (um, uh, like, etc.)
     FillerWord,
@@ -219,7 +220,10 @@ fn merge_overlapping_segments(mut segments: Vec<TimelineSegment>) -> Vec<Timelin
     let mut current = segments[0].clone();
 
     for segment in segments.into_iter().skip(1) {
-        if segment.start_time <= current.end_time + 0.1 {
+        // A filler next to a silence stays separate, so each can be kept or removed.
+        let same_type = segment.segment_type == current.segment_type;
+        let max_gap = if same_type { 0.1 } else { 0.0 };
+        if segment.start_time < current.end_time + max_gap {
             // Overlapping or adjacent - merge
             // Keep the higher priority type
             if segment_priority(&segment.segment_type) > segment_priority(&current.segment_type) {
@@ -255,12 +259,7 @@ fn segment_priority(segment_type: &SegmentType) -> i32 {
  * Generate unique segment ID
  */
 fn generate_id() -> String {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_micros();
-
-    format!("segment_{}", timestamp)
+    format!("segment_{}", Uuid::new_v4())
 }
 
 /**

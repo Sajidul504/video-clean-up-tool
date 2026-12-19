@@ -26,7 +26,7 @@ import { ExportSettingsDialog } from "./ExportSettingsDialog";
 import { ExportProgressModal } from "./ExportProgressModal";
 import { useExport } from "../hooks/useExport";
 import type { ExportSettings } from "../types/export-settings";
-import type { TranscriptionWord } from "../types/transcript";
+import { totalSeconds, type TimeRange } from "../utils/edit-ranges";
 
 export interface RecentProject {
   path: string;
@@ -51,9 +51,8 @@ export interface TopBarProps {
   onOpenRecentProject?: (path: string) => void;
   // Export props
   videoPath?: string;
-  transcriptWords?: TranscriptionWord[];
-  deletedWordIds?: Set<string>;
-  videoDuration?: number;
+  /** Parts of the video to export, in order */
+  keptRanges?: TimeRange[];
   videoResolution?: string;
 }
 
@@ -73,9 +72,7 @@ export function TopBar({
   recentProjects,
   onOpenRecentProject,
   videoPath = "",
-  transcriptWords = [],
-  deletedWordIds,
-  videoDuration = 0,
+  keptRanges = [],
   videoResolution = "1080p",
 }: TopBarProps) {
   const [isEditing, setIsEditing] = useState(false);
@@ -107,19 +104,8 @@ export function TopBar({
 
   // Handle starting export from dialog
   const handleStartExport = useCallback(async (settings: ExportSettings) => {
-    if (!deletedWordIds) {
-      console.error("deletedWordIds not available for export");
-      return;
-    }
-    await startExport(
-      {
-        videoPath,
-        words: transcriptWords,
-        deletedWordIds,
-      },
-      settings
-    );
-  }, [videoPath, transcriptWords, deletedWordIds, startExport]);
+    await startExport({ videoPath, keptRanges }, settings);
+  }, [videoPath, keptRanges, startExport]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -304,7 +290,7 @@ export function TopBar({
         open={showExportDialog}
         onOpenChange={setShowExportDialog}
         onStartExport={handleStartExport}
-        sourceDuration={videoDuration}
+        sourceDuration={totalSeconds(keptRanges)}
         sourceResolution={videoResolution}
       />
 

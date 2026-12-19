@@ -40,6 +40,7 @@ pub fn run() {
             commands::stitch_videos,
             commands::get_working_dir,
             commands::get_video_duration,
+            commands::get_working_media_sources,
             commands::analyze_audio_async,
             commands::detect_fillers_async,
             commands::analyze_video_full,

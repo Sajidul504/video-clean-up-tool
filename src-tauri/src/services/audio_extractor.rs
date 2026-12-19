@@ -7,7 +7,6 @@
  */
 
 use std::path::Path;
-use std::process::Command;
 
 /// Extract audio from a video file to a WAV file
 ///
@@ -22,7 +21,7 @@ pub fn extract_audio(video_path: &str, output_path: &str) -> Result<(), String> 
         return Err(format!("Video file not found: {}", video_path));
     }
 
-    let output = Command::new("ffmpeg")
+    let output = super::hidden_command("ffmpeg")
         .arg("-i")
         .arg(video_path)
         .arg("-vn")  // No video

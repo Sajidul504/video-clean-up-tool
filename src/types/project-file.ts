@@ -10,6 +10,7 @@
 import type { VideoClip } from "./video-clip";
 import type { ExportSettings } from "./export-settings";
 import type { Paragraph, TranscriptionWord } from "./transcript";
+import type { Segment } from "./segment";
 
 /**
  * CutClean Project (.vep) file format version 1.0
@@ -40,6 +41,15 @@ export interface ProjectFile {
     paragraphs: Paragraph[];
     editMode: "word" | "paragraph";
   };
+
+  /** Detected fillers and silences, with the user's choices */
+  analysis?: {
+    segments: Segment[];
+    duration: number;
+  };
+
+  /** Paths of the videos the transcript and analysis were made from, in order */
+  editedVideos?: string[];
 
   /** Undo/redo history (limited to recent states) */
   history?: {

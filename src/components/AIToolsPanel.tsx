@@ -33,7 +33,7 @@ import { Tooltip } from "./ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
 import type { Segment } from "../types/segment";
-import type { AnalysisStatistics } from "../services/analysis-service";
+import type { AnalysisStatistics, DetectionSettings } from "../services/analysis-service";
 
 export interface AIToolsPanelProps {
   /** Current clip being analyzed */
@@ -53,22 +53,13 @@ export interface AIToolsPanelProps {
   /** Error message */
   error: string | null;
   /** Start analysis */
-  onAnalyze: (videoPath: string, clipId: string) => void;
+  onAnalyze: (videoPath: string, clipId: string, settings: DetectionSettings) => void;
   /** Toggle segment active state */
   onSegmentToggle: (segmentId: string) => void;
   /** Reset analysis state */
   onReset: () => void;
   /** Whether the panel is visible */
   isVisible?: boolean;
-}
-
-// AI Detection Settings
-interface DetectionSettings {
-  fillerWordsEnabled: boolean;
-  fillerSensitivity: number; // 0-100
-  silenceEnabled: boolean;
-  silenceThreshold: number; // dB
-  minSilenceDuration: number; // ms
 }
 
 export function AIToolsPanel({
@@ -91,7 +82,7 @@ export function AIToolsPanel({
     fillerSensitivity: 75,
     silenceEnabled: true,
     silenceThreshold: -40,
-    minSilenceDuration: 300,
+    minSilenceDuration: 500,
   });
   const [showSettings, setShowSettings] = useState(false);
 
@@ -118,9 +109,9 @@ export function AIToolsPanel({
   // Handle analyze button click
   const handleAnalyze = useCallback(() => {
     if (clipId && videoPath) {
-      onAnalyze(videoPath, clipId);
+      onAnalyze(videoPath, clipId, settings);
     }
-  }, [clipId, videoPath, onAnalyze]);
+  }, [clipId, videoPath, onAnalyze, settings]);
 
   // Cannot analyze if no clip or video path
   const canAnalyze = !!(clipId && videoPath) && !isAnalyzing;

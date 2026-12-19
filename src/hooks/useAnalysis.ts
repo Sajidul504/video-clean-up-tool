@@ -6,11 +6,15 @@
  * Hook for video analysis with real-time progress updates.
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import { useTauriEvent } from "./useTauriEvent";
-import { analyzeVideoFull, backendSegmentToFrontend } from "../services/analysis-service";
+import {
+  analyzeVideoFull,
+  backendSegmentToFrontend,
+  calculateStatistics,
+} from "../services/analysis-service";
 import type { Segment } from "../types/segment";
-import type { AnalysisStatistics } from "../services/analysis-service";
+import type { AnalysisStatistics, DetectionSettings } from "../services/analysis-service";
 
 export interface AnalysisProgress {
   clipId: string;
@@ -29,7 +33,11 @@ export interface AnalysisState {
 
 export interface UseAnalysisResult {
   state: AnalysisState;
-  analyzeVideo: (videoPath: string, clipId: string) => Promise<void>;
+  analyzeVideo: (videoPath: string, clipId: string, settings?: DetectionSettings) => Promise<void>;
+  /** Switch a detected segment between removed and kept */
+  toggleSegment: (segmentId: string) => void;
+  /** Load the segments of a saved project */
+  restore: (segments: Segment[], duration: number) => void;
   reset: () => void;
 }
 
@@ -48,12 +56,21 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState("");
   const [segments, setSegments] = useState<Segment[]>([]);
-  const [statistics, setStatistics] = useState<AnalysisStatistics | null>(null);
+  // Length of the analyzed video, or null before the first analysis
+  const [duration, setDuration] = useState<number | null>(null);
+  // Clip being analyzed. Results that arrive after a reset are ignored.
+  const runningClipRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const statistics = useMemo(
+    () => (duration === null ? null : calculateStatistics(segments, duration)),
+    [segments, duration]
+  );
 
   // Listen for progress updates
   useTauriEvent<AnalysisProgress>("analysis-progress", {
     onEvent: (data) => {
+      if (!runningClipRef.current) return;
       setProgress(data.progress);
       setStage(data.stage);
     },
@@ -77,9 +94,11 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
     statistics: AnalysisStatistics;
   }>("analysis-complete", {
     onEvent: (data) => {
+      if (data.clip_id !== runningClipRef.current) return;
+      runningClipRef.current = null;
       const frontendSegments = data.segments.map(backendSegmentToFrontend);
       setSegments(frontendSegments);
-      setStatistics(data.statistics);
+      setDuration(data.statistics.original_duration);
       setIsAnalyzing(false);
       setProgress(100);
       setStage("Complete");
@@ -96,6 +115,8 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
     error: string;
   }>("analysis-error", {
     onEvent: (data) => {
+      if (data.clip_id !== runningClipRef.current) return;
+      runningClipRef.current = null;
       setError(data.error);
       setIsAnalyzing(false);
       setStage("Error");
@@ -103,30 +124,53 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
   });
 
   // Analyze a video
-  const analyzeVideo = useCallback(async (videoPath: string, clipId: string) => {
+  const analyzeVideo = useCallback(async (
+    videoPath: string,
+    clipId: string,
+    settings?: DetectionSettings
+  ) => {
+    runningClipRef.current = clipId;
     setIsAnalyzing(true);
     setProgress(0);
     setStage("Starting...");
     setSegments([]);
-    setStatistics(null);
+    setDuration(null);
     setError(null);
 
     try {
-      await analyzeVideoFull(videoPath, clipId);
+      await analyzeVideoFull(videoPath, clipId, settings);
     } catch (err) {
+      runningClipRef.current = null;
       setError(err instanceof Error ? err.message : String(err));
       setIsAnalyzing(false);
       setStage("Error");
     }
   }, []);
 
+  const toggleSegment = useCallback((segmentId: string) => {
+    setSegments((prev) =>
+      prev.map((s) =>
+        s.id === segmentId ? { ...s, isActive: !s.isActive, manuallyEdited: true } : s
+      )
+    );
+  }, []);
+
+  const restore = useCallback((savedSegments: Segment[], savedDuration: number) => {
+    runningClipRef.current = null;
+    setIsAnalyzing(false);
+    setError(null);
+    setSegments(savedSegments);
+    setDuration(savedDuration);
+  }, []);
+
   // Reset state
   const reset = useCallback(() => {
+    runningClipRef.current = null;
     setIsAnalyzing(false);
     setProgress(0);
     setStage("");
     setSegments([]);
-    setStatistics(null);
+    setDuration(null);
     setError(null);
   }, []);
 
@@ -140,6 +184,8 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
       error,
     },
     analyzeVideo,
+    toggleSegment,
+    restore,
     reset,
   };
 }

@@ -114,9 +114,10 @@ fn test_get_available_models_includes_status() {
 }
 
 #[test]
-fn test_get_active_model_default() {
-    let active = services::model_manager::get_active_model();
-    assert_eq!(active, services::transcription::WhisperModel::Small);
+fn test_default_model_is_the_one_transcription_uses() {
+    let default = services::transcription::WhisperModel::default();
+    assert_eq!(default, services::transcription::TranscriptionConfig::default().model);
+    assert_eq!(default, services::transcription::WhisperModel::Tiny);
 }
 
 #[test]

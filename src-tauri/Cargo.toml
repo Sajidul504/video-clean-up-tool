@@ -30,7 +30,7 @@ symphonia = { version = "0.5", features = ["mp3", "isomp4", "aac"] }
 image = "0.25"
 
 # Transcription and ML
-whisper-rs = { version = "0.12" }
+whisper-rs = { version = "0.16" }
 ureq = { version = "2.11", features = ["json"] }
 num_cpus = "1.16"
 

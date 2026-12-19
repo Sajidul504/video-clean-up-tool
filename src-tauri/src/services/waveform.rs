@@ -5,7 +5,6 @@
  */
 
 use std::path::Path;
-use std::process::Command;
 use tauri::Emitter;
 
 /// Waveform data for visualization
@@ -33,7 +32,7 @@ pub fn generate_waveform(video_path: &str, samples_per_second: usize) -> Result<
     let duration = get_audio_duration(video_path)?;
 
     // Use ffmpeg to extract audio as raw f32 data
-    let output = Command::new("ffmpeg")
+    let output = super::hidden_command("ffmpeg")
         .args([
             "-i", video_path,
             "-vn",  // No video
@@ -117,7 +116,7 @@ pub fn generate_waveform(video_path: &str, samples_per_second: usize) -> Result<
 
 /// Get audio duration using ffprobe
 fn get_audio_duration(video_path: &str) -> Result<f64, String> {
-    let output = Command::new("ffprobe")
+    let output = super::hidden_command("ffprobe")
         .args([
             "-v", "quiet",
             "-show_entries", "format=duration",

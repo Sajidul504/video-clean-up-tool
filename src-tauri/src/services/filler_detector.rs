@@ -3,13 +3,15 @@
  * status: PRODUCTION_READY
  * source: PHASE 3: ML Model Integration & Audio Analysis
  *
- * Filler word detection using phonetic matching and ML models.
- * Currently implements rule-based detection with phonetic approximation.
- * Prepared for ML model integration.
+ * Finds filler words in a Whisper transcription.
  */
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+use super::speech_timing::is_hesitation;
+use super::transcription::{self, TranscriptionResult};
+use tauri::AppHandle;
 
 /// Filler word detection result
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -159,72 +161,85 @@ fn phonetic_encode(word: &str) -> String {
 /**
  * Detect filler words from transcription
  *
- * Uses a combination of:
- * 1. Direct word matching
- * 2. Phonetic similarity matching
- * 3. Context-aware detection
+ * Hesitation sounds ("um", "uh") are always fillers. "Like", "you know" and
+ * "I mean" are usually real words, so they only count when the transcription sets
+ * them off with punctuation, as in "it was, like, huge".
  */
 pub fn detect_filler_words(
     transcription: &Transcription,
     config: &FillerDetectionConfig,
 ) -> Vec<FillerWordDetection> {
     let mut detections = Vec::new();
-
-    // Build phonetic map for faster lookup
     let phonetic_map: HashMap<String, Vec<&str>> = build_phonetic_map();
+    let words = &transcription.words;
 
-    for word in &transcription.words {
-        let word_lower = word.word.to_lowercase();
-        let word_clean = word_clean(&word_lower);
+    let mut i = 0;
+    while i < words.len() {
+        let word = &words[i];
+        let clean = word_clean(&word.word.to_lowercase());
+        let set_off = |last: usize| {
+            let before = i == 0 || ends_with_punctuation(&words[i - 1].word);
+            before && words.get(last).is_some_and(|w| ends_with_punctuation(&w.word))
+        };
+        let next = words.get(i + 1).map(|w| word_clean(&w.word.to_lowercase()));
 
-        // Skip very short words
-        if word_clean.len() < 2 {
+        let found = match (clean.as_str(), next.as_deref()) {
+            ("you", Some("know")) if set_off(i + 1) => Some((FillerType::YouKnow, 2)),
+            ("i", Some("mean")) if set_off(i + 1) => Some((FillerType::IMean, 2)),
+            ("like", _) if set_off(i) => Some((FillerType::Like, 1)),
+            _ if is_hesitation(&clean) => {
+                Some((find_direct_match(&clean).unwrap_or(FillerType::Other(clean.clone())), 1))
+            }
+            _ if config.custom_fillers.iter().any(|f| f.to_lowercase() == clean) => {
+                Some((FillerType::Other(clean.clone()), 1))
+            }
+            _ if config.use_phonetic => {
+                sounds_like_hesitation(&clean, &phonetic_map).map(|filler_type| (filler_type, 1))
+            }
+            _ => None,
+        };
+
+        let Some((filler_type, length)) = found else {
+            i += 1;
             continue;
+        };
+        let last = &words[i + length - 1];
+        let confidence = word.confidence.min(last.confidence);
+        if confidence >= config.min_confidence {
+            let spoken = TimedWord { end: last.end, confidence, ..word.clone() };
+            detections.push(FillerWordDetection {
+                start: word.start,
+                end: last.end,
+                word: filler_type.as_str().to_string(),
+                confidence: calculate_filler_confidence(&spoken, &filler_type, &clean),
+                filler_type,
+            });
         }
-
-        // Check direct matches
-        if let Some(filler_type) = find_direct_match(&word_clean) {
-            if word.confidence >= config.min_confidence {
-                detections.push(FillerWordDetection {
-                    start: word.start,
-                    end: word.end,
-                    word: filler_type.as_str().to_string(),
-                    confidence: calculate_filler_confidence(&word, &filler_type, &word_clean),
-                    filler_type,
-                });
-                continue;
-            }
-        }
-
-        // Check phonetic matches if enabled
-        if config.use_phonetic {
-            let encoded = phonetic_encode(&word_clean);
-
-            if let Some(candidates) = phonetic_map.get(&encoded) {
-                for candidate in candidates {
-                    if word.confidence >= config.min_confidence {
-                        let similarity = calculate_similarity(&word_clean, candidate);
-
-                        if similarity > 0.7 {
-                            let filler_type = find_filler_type(candidate);
-
-                            detections.push(FillerWordDetection {
-                                start: word.start,
-                                end: word.end,
-                                word: candidate.to_string(),
-                                confidence: word.confidence * similarity,
-                                filler_type,
-                            });
-                            break;
-                        }
-                    }
-                }
-            }
-        }
+        i += length;
     }
 
     // Merge overlapping detections
     merge_overlapping_detections(detections)
+}
+
+fn ends_with_punctuation(word: &str) -> bool {
+    word.ends_with([',', '.', '?', '!', ';', ':', '-', '…', '—'])
+}
+
+/**
+ * Unusual spellings of "um" and "uh"
+ *
+ * Only hesitation sounds are matched this way: "lake" is close to "like".
+ */
+fn sounds_like_hesitation(
+    word: &str,
+    phonetic_map: &HashMap<String, Vec<&str>>,
+) -> Option<FillerType> {
+    phonetic_map
+        .get(&phonetic_encode(word))?
+        .iter()
+        .find(|filler| is_hesitation(filler) && calculate_similarity(word, filler) > 0.7)
+        .map(|filler| find_filler_type(filler))
 }
 
 /**
@@ -391,144 +406,179 @@ fn merge_overlapping_detections(mut detections: Vec<FillerWordDetection>) -> Vec
     merged
 }
 
-/**
- * Create a mock transcription for testing
- *
- * In production, this would use:
- * - Whisper API for local transcription
- * - Google Speech-to-Text
- * - Azure Speech Services
- * - Or a local ML model
- */
-pub fn create_mock_transcription(duration: f64) -> Transcription {
-    let words = vec![
-        TimedWord {
-            word: "Hello".into(),
-            start: 0.0,
-            end: 0.5,
-            confidence: 0.98,
-        },
-        TimedWord {
-            word: "um".into(),
-            start: 0.7,
-            end: 0.9,
-            confidence: 0.92,
-        },
-        TimedWord {
-            word: "today".into(),
-            start: 1.0,
-            end: 1.3,
-            confidence: 0.95,
-        },
-        TimedWord {
-            word: "we're".into(),
-            start: 1.4,
-            end: 1.7,
-            confidence: 0.97,
-        },
-        TimedWord {
-            word: "going".into(),
-            start: 1.8,
-            end: 2.1,
-            confidence: 0.96,
-        },
-        TimedWord {
-            word: "to".into(),
-            start: 2.2,
-            end: 2.4,
-            confidence: 0.99,
-        },
-        TimedWord {
-            word: "uh".into(),
-            start: 2.6,
-            end: 2.8,
-            confidence: 0.88,
-        },
-        TimedWord {
-            word: "talk".into(),
-            start: 2.9,
-            end: 3.2,
-            confidence: 0.94,
-        },
-        TimedWord {
-            word: "about".into(),
-            start: 3.3,
-            end: 3.6,
-            confidence: 0.95,
-        },
-        TimedWord {
-            word: "like".into(),
-            start: 3.8,
-            end: 4.0,
-            confidence: 0.91,
-        },
-        TimedWord {
-            word: "video".into(),
-            start: 4.1,
-            end: 4.4,
-            confidence: 0.96,
-        },
-        TimedWord {
-            word: "editing".into(),
-            start: 4.5,
-            end: 5.0,
-            confidence: 0.97,
-        },
-    ];
-
-    Transcription {
-        text: "Hello, um, today we're going to, uh, talk about like video editing.".to_string(),
-        words,
-        language: "en".into(),
+impl From<&TranscriptionResult> for Transcription {
+    fn from(result: &TranscriptionResult) -> Self {
+        Transcription {
+            text: result.full_text.clone(),
+            words: result
+                .words
+                .iter()
+                .map(|word| TimedWord {
+                    word: word.word.clone(),
+                    start: word.start_time,
+                    end: word.end_time,
+                    confidence: word.confidence,
+                })
+                .collect(),
+            language: result.language.clone(),
+        }
     }
 }
 
 /**
- * Detect filler words from audio file directly
+ * Detect filler words from a video or audio file directly
  *
- * This is a placeholder that combines mock transcription
- * with real filler word detection.
- *
- * TODO: Integrate with Whisper model for real transcription
+ * Transcribes the file with the model chosen in Settings. `on_progress`
+ * receives 0-100 and a description of the current stage.
  */
 pub fn detect_fillers_from_audio(
-    _audio_path: &str,
-    _config: &FillerDetectionConfig,
+    audio_path: &str,
+    config: &FillerDetectionConfig,
+    app: Option<&AppHandle>,
+    on_progress: &dyn Fn(u8, &str),
 ) -> Result<Vec<FillerWordDetection>, String> {
-    // Placeholder: Return mock detections
-    // In production, this would:
-    // 1. Transcribe audio using Whisper
-    // 2. Run filler detection on transcription
-    // 3. Return results
-
-    Ok(vec![
-        FillerWordDetection {
-            start: 2.0,
-            end: 2.5,
-            word: "um".into(),
-            confidence: 0.92,
-            filler_type: FillerType::Um,
-        },
-        FillerWordDetection {
-            start: 8.0,
-            end: 8.4,
-            word: "uh".into(),
-            confidence: 0.88,
-            filler_type: FillerType::Uh,
-        },
-        FillerWordDetection {
-            start: 15.0,
-            end: 15.5,
-            word: "like".into(),
-            confidence: 0.85,
-            filler_type: FillerType::Like,
-        },
-    ])
+    let result = transcription::transcribe_video(audio_path, "", app, on_progress)?;
+    Ok(detect_filler_words(&Transcription::from(&result), config))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn create_mock_transcription() -> Transcription {
+        let words = vec![
+            TimedWord {
+                word: "Hello".into(),
+                start: 0.0,
+                end: 0.5,
+                confidence: 0.98,
+            },
+            TimedWord {
+                word: "um".into(),
+                start: 0.7,
+                end: 0.9,
+                confidence: 0.92,
+            },
+            TimedWord {
+                word: "today".into(),
+                start: 1.0,
+                end: 1.3,
+                confidence: 0.95,
+            },
+            TimedWord {
+                word: "we're".into(),
+                start: 1.4,
+                end: 1.7,
+                confidence: 0.97,
+            },
+            TimedWord {
+                word: "going".into(),
+                start: 1.8,
+                end: 2.1,
+                confidence: 0.96,
+            },
+            TimedWord {
+                word: "to".into(),
+                start: 2.2,
+                end: 2.4,
+                confidence: 0.99,
+            },
+            TimedWord {
+                word: "uh".into(),
+                start: 2.6,
+                end: 2.8,
+                confidence: 0.88,
+            },
+            TimedWord {
+                word: "talk".into(),
+                start: 2.9,
+                end: 3.2,
+                confidence: 0.94,
+            },
+            TimedWord {
+                word: "about".into(),
+                start: 3.3,
+                end: 3.6,
+                confidence: 0.95,
+            },
+            TimedWord {
+                word: "like".into(),
+                start: 3.8,
+                end: 4.0,
+                confidence: 0.91,
+            },
+            TimedWord {
+                word: "video".into(),
+                start: 4.1,
+                end: 4.4,
+                confidence: 0.96,
+            },
+            TimedWord {
+                word: "editing".into(),
+                start: 4.5,
+                end: 5.0,
+                confidence: 0.97,
+            },
+        ];
+
+        Transcription {
+            text: "Hello, um, today we're going to, uh, talk about like video editing.".to_string(),
+            words,
+            language: "en".into(),
+        }
+    }
+
+    /// Words 0.3 s long with no pauses in between
+    fn say(text: &str) -> Transcription {
+        let words = text
+            .split_whitespace()
+            .enumerate()
+            .map(|(i, word)| TimedWord {
+                word: word.into(),
+                start: i as f64 * 0.3,
+                end: (i + 1) as f64 * 0.3,
+                confidence: 0.9,
+            })
+            .collect();
+        Transcription { text: text.into(), words, language: "en".into() }
+    }
+
+    fn fillers(text: &str) -> Vec<String> {
+        detect_filler_words(&say(text), &FillerDetectionConfig::default())
+            .into_iter()
+            .map(|d| d.word)
+            .collect()
+    }
+
+    #[test]
+    fn real_words_are_not_fillers() {
+        assert!(fillers("I like to film the lake so that Luke looks happy.").is_empty());
+        assert!(fillers("It looks like rain. Do you know what I mean?").is_empty());
+        assert!(fillers("Actually, I am basically done, so let's go.").is_empty());
+    }
+
+    #[test]
+    fn set_off_phrases_are_fillers() {
+        assert_eq!(fillers("It was, like, really big."), ["like"]);
+        assert_eq!(fillers("It is, you know, a long story."), ["you know"]);
+        assert_eq!(fillers("I mean, we tried."), ["I mean"]);
+    }
+
+    #[test]
+    fn phrase_detection_covers_both_words() {
+        let found = detect_filler_words(&say("It is, you know, late."), &FillerDetectionConfig::default());
+        assert!((found[0].start - 0.6).abs() < 1e-9 && (found[0].end - 1.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn unsure_detections_respect_the_confidence_setting() {
+        let mut speech = say("and um then");
+        speech.words[1].confidence = 0.3;
+        let strict = FillerDetectionConfig { min_confidence: 0.5, ..Default::default() };
+        let eager = FillerDetectionConfig { min_confidence: 0.1, ..Default::default() };
+        assert!(detect_filler_words(&speech, &strict).is_empty());
+        assert_eq!(detect_filler_words(&speech, &eager).len(), 1);
+    }
 
     #[test]
     fn test_phonetic_encoding() {
@@ -561,7 +611,7 @@ mod tests {
 
     #[test]
     fn test_filler_detection() {
-        let transcription = create_mock_transcription(5.0);
+        let transcription = create_mock_transcription();
         let config = FillerDetectionConfig::default();
 
         let detections = detect_filler_words(&transcription, &config);

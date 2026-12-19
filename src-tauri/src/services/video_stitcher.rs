@@ -8,11 +8,13 @@
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+
+use super::original_export::{self, WorkingMediaSource};
 
 /// Re-export ExportSegment from models for use in this module
 pub use crate::models::ExportSegment;
@@ -88,6 +90,9 @@ pub struct StitchResult {
     pub output_path: String,
     pub duration: f64,
     pub file_size: u64,
+    /// The original videos in a working media file (empty for exports)
+    #[serde(default)]
+    pub sources: Vec<WorkingMediaSource>,
 }
 
 /// Normalize a single video to standard format (resolution, fps, codec)
@@ -106,11 +111,25 @@ pub fn normalize_video(input_path: &str, output_path: &str) -> Result<(), String
     }
 
     // FFmpeg command to normalize video
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = super::hidden_command("ffmpeg");
     cmd.arg("-i").arg(input_path);
 
-    // Video: scale to 720p, set fps to 30
-    cmd.arg("-vf").arg(format!("scale={}:{}", PROXY_WIDTH, PROXY_HEIGHT));
+    // A clip without sound gets a silent track. Otherwise joining the clips would
+    // move the sound of every later clip forward.
+    let audio = if original_export::probe(input_path)?.has_audio {
+        "0:a:0"
+    } else {
+        cmd.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest"]);
+        "1:a:0"
+    };
+    cmd.args(["-map", "0:v:0", "-map", audio]);
+
+    // Video: fit into 720p without changing its shape, set fps to 30
+    cmd.arg("-vf").arg(format!(
+        "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
+        w = PROXY_WIDTH,
+        h = PROXY_HEIGHT,
+    ));
     cmd.arg("-r").arg(PROXY_FPS.to_string());
 
     // Video codec settings
@@ -122,6 +141,7 @@ pub fn normalize_video(input_path: &str, output_path: &str) -> Result<(), String
     cmd.arg("-c:a").arg("aac");
     cmd.arg("-b:a").arg("128k");
     cmd.arg("-ar").arg("48000"); // Standard sample rate
+    cmd.arg("-ac").arg("2"); // Clips can only be joined with equal channel counts
 
     // Fast start for web playback
     cmd.arg("-movflags").arg("faststart");
@@ -153,6 +173,9 @@ pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<St
         return Err("No videos to stitch".to_string());
     }
 
+    // The old list no longer describes the file once it starts being replaced.
+    original_export::clear_sources(&config.output_path);
+
     if video_paths.len() == 1 {
         // Single video - normalize (or copy based on config)
         if config.normalize {
@@ -160,7 +183,7 @@ pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<St
         } else {
             copy_video(&video_paths[0], &config.output_path)?;
         }
-        return get_result(&config.output_path);
+        return finish_working_media(config, video_paths, &[config.output_path.clone()]);
     }
 
     // If normalizing, first normalize all clips
@@ -175,7 +198,7 @@ pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<St
     let concat_file = create_concat_file(&paths_to_stitch)?;
 
     // Build FFmpeg command for concat
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = super::hidden_command("ffmpeg");
     cmd.arg("-f").arg("concat");
     cmd.arg("-safe").arg("0");
     cmd.arg("-i").arg(&concat_file);
@@ -207,13 +230,34 @@ pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<St
         return Err(format!("FFmpeg stitching failed: {}", stderr));
     }
 
+    let result = finish_working_media(config, video_paths, &paths_to_stitch);
+
     // Clean up concat file and normalized videos
     let _ = std::fs::remove_file(&concat_file);
     if config.normalize {
         cleanup_normalized_videos(&paths_to_stitch, video_paths);
     }
 
-    get_result(&config.output_path)
+    result
+}
+
+/// Record where each original sits on the new working media timeline
+///
+/// `parts` are the files that were joined, in the same order as `video_paths`.
+fn finish_working_media(
+    config: &StitchConfig,
+    video_paths: &[String],
+    parts: &[String],
+) -> Result<StitchResult, String> {
+    let mut sources = Vec::new();
+    let mut start = 0.0;
+    for (path, part) in video_paths.iter().zip(parts) {
+        let duration = get_video_duration(part)?;
+        sources.push(WorkingMediaSource { path: path.clone(), start, duration });
+        start += duration;
+    }
+    original_export::save_sources(&config.output_path, &sources)?;
+    Ok(StitchResult { sources, ..get_result(&config.output_path)? })
 }
 
 /// Normalize all videos to a temporary directory
@@ -260,6 +304,7 @@ fn get_result(output_path: &str) -> Result<StitchResult, String> {
         output_path: output_path.to_string(),
         duration,
         file_size: metadata.len(),
+        sources: Vec::new(),
     })
 }
 
@@ -269,7 +314,7 @@ fn copy_video(input_path: &str, output_path: &str) -> Result<(), String> {
         return Err(format!("Input video not found: {}", input_path));
     }
 
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = super::hidden_command("ffmpeg");
     cmd.arg("-i").arg(input_path);
     cmd.arg("-c").arg("copy");
     cmd.arg("-bsf:h264_mp4toannexb");
@@ -325,7 +370,7 @@ pub fn get_video_duration(video_path: &str) -> Result<f64, String> {
         return Err(format!("Video file not found: {}", video_path));
     }
 
-    let output = Command::new("ffprobe")
+    let output = super::hidden_command("ffprobe")
         .args([
             "-v", "quiet",
             "-show_entries", "format=duration",
@@ -350,48 +395,14 @@ pub fn get_video_duration(video_path: &str) -> Result<f64, String> {
 // EXPORT FUNCTIONS - Segment-based video export with transcript cuts applied
 // ============================================================================
 
-/// Create concat file for FFmpeg from export segments
-///
-/// This uses the FFmpeg concat demuxer with precise time-based segment extraction
-/// using the 'inpoint' and 'outpoint' directives. This approach is lossless as it
-/// avoids re-encoding the video segments during extraction.
-pub fn create_segment_concat_file(segments: &[ExportSegment]) -> Result<String, String> {
-    let concat_dir = std::env::temp_dir();
-    let concat_file = concat_dir.join("export_concat.txt");
-    let concat_str = concat_file.to_str()
-        .ok_or("Invalid concat file path")?;
-
-    let mut content = String::new();
-    for segment in segments.iter() {
-        // Use absolute path and escape single quotes
-        let abs_path = if Path::new(&segment.video_path).is_absolute() {
-            segment.video_path.clone()
-        } else {
-            std::fs::canonicalize(&segment.video_path)
-                .map_err(|e| format!("Failed to resolve path: {}", e))?
-                .to_str()
-                .ok_or("Invalid path")?
-                .to_string()
-        };
-        let escaped_path = abs_path.replace('\'', "'\\''");
-        // Format: file path with inpoint/outpoint for precise segment extraction
-        content.push_str(&format!(
-            "file '{}'\ninpoint {}\noutpoint {}\n",
-            escaped_path, segment.start_time, segment.end_time
-        ));
-    }
-
-    std::fs::write(concat_str, content)
-        .map_err(|e| format!("Failed to write concat file: {}", e))?;
-
-    Ok(concat_str.to_string())
-}
+/// Longest filter graph to pass on the command line (Windows allows 32767 characters)
+const MAX_INLINE_GRAPH: usize = 24_000;
 
 /// Export video from segments with progress tracking
 ///
-/// This function takes a list of active (non-deleted) segments and creates a
-/// continuous video file with all deleted segments removed. Uses FFmpeg concat
-/// demuxer with precise time-based extraction.
+/// Joins the given segments into one video, leaving out everything between them.
+/// Segments of a working media file are taken from its original videos, so the
+/// result has their full quality.
 ///
 /// # Arguments
 /// * `segments` - List of active segments to include in export
@@ -399,7 +410,7 @@ pub fn create_segment_concat_file(segments: &[ExportSegment]) -> Result<String, 
 /// * `resolution` - Optional target resolution (width, height)
 /// * `quality` - Quality preset ("low", "medium", or "high")
 /// * `cancel_flag` - Arc<AtomicBool> for cancellation support
-/// * `app` - Tauri AppHandle for emitting progress events
+/// * `on_progress` - Receives progress while encoding
 ///
 /// # Returns
 /// Ok(StitchResult) with output_path, duration, and file_size on success
@@ -409,55 +420,94 @@ pub fn export_video_from_segments(
     resolution: Option<(u32, u32)>,
     quality: Option<String>,
     cancel_flag: Arc<AtomicBool>,
-    app: &AppHandle,
+    on_progress: &dyn Fn(crate::models::ExportProgress),
 ) -> Result<StitchResult, String> {
     use crate::models;
-
-    if segments.is_empty() {
-        return Err("No segments to export".to_string());
-    }
 
     // Map quality preset to CRF and encoding preset
     // CRF: lower = better quality (18 is visually lossless, 23 is good quality)
     // Preset: slower = better compression but slower encoding
     let (crf, preset) = match quality.as_deref() {
-        Some(q) if q == "low" => (23, "medium"),   // Smaller file, good quality
-        Some(q) if q == "medium" => (20, "slow"),   // Balanced
-        Some(q) if q == "high" => (15, "slower"), // Best quality, larger file
-        _ => (18, "slow"),  // Default high quality
+        Some("low") => (23, "medium"),  // Smaller file, good quality
+        Some("medium") => (20, "slow"), // Balanced
+        Some("high") => (15, "slower"), // Best quality, larger file
+        _ => (18, "slow"),              // Default high quality
     };
 
-    // Create concat file
-    let concat_file = create_segment_concat_file(&segments)?;
+    let mut originals = Vec::new();
+    for segment in segments {
+        match original_export::load_sources(&segment.video_path) {
+            Some(sources) => {
+                originals.extend(original_export::to_original_segments(&[segment], &sources))
+            }
+            None => originals.push(segment),
+        }
+    }
+    let plan = original_export::plan_export(&originals, resolution, original_export::probe)?;
 
-    // Calculate total duration for progress tracking
-    let total_duration: f64 = segments.iter().map(|s| s.duration).sum();
-
-    // Build FFmpeg command with progress output
-    let mut cmd = Command::new("ffmpeg");
-    cmd.args(["-f", "concat"])
-       .args(["-safe", "0"])
-       .arg("-i").arg(&concat_file)
-       .args(["-progress", "-"])  // Output progress to stdout
-       .args(["-nostats"])        // Suppress regular stats
-       .args(["-c:v", "libx264"])
-       .args(["-preset", preset])
-       .args(["-crf", &crf.to_string()]);
-
-    // Add resolution scaling if specified
-    if let Some((width, height)) = resolution {
-        cmd.args(["-vf", &format!("scale={}:{}", width, height)]);
+    // FFmpeg would destroy an original by writing to it while reading from it.
+    if let Ok(output) = fs::canonicalize(&output_path) {
+        if plan.inputs.iter().any(|input| fs::canonicalize(input).is_ok_and(|path| path == output)) {
+            return Err(
+                "Cannot replace an original video. Choose a different name for the export.".to_string()
+            );
+        }
     }
 
-    cmd.args(["-c:a", "aac"])
-       .args(["-b:a", "128k"])
-       .args(["-pix_fmt", "yuv420p"])
+    // Build FFmpeg command with progress output
+    let mut cmd = super::hidden_command("ffmpeg");
+    cmd.args(["-v", "error", "-nostats", "-progress", "-"]);
+    for input in &plan.inputs {
+        cmd.arg("-i").arg(input);
+    }
+    let graph_file = if plan.graph.len() > MAX_INLINE_GRAPH {
+        let path = std::env::temp_dir().join(format!("cutclean_export_{}.txt", uuid::Uuid::new_v4()));
+        fs::write(&path, &plan.graph).map_err(|e| format!("Failed to write export plan: {}", e))?;
+        cmd.arg("-/filter_complex").arg(&path);
+        Some(path)
+    } else {
+        cmd.arg("-filter_complex").arg(&plan.graph);
+        None
+    };
+    cmd.args(["-map", "[v]", "-map", "[a]"])
+       .arg("-r").arg(format!("{}/{}", plan.fps.0, plan.fps.1))
+       .args(["-c:v", "libx264"])
+       .args(["-preset", preset])
+       .args(["-crf", &crf.to_string()])
+       .args(["-c:a", "aac"])
+       .args(["-b:a", "192k"])
        .args(["-movflags", "+faststart"])
-       .arg(&output_path)
-       .arg("-y");
+       .arg("-y")
+       .arg(&output_path);
 
-    // Spawn process and capture progress
-    cmd.stdout(Stdio::piped())
+    let result = run_export(cmd, plan.duration, &output_path, &cancel_flag, &|progress, eta| {
+        on_progress(models::ExportProgress {
+            stage: "encoding".to_string(),
+            progress,
+            current_frame: None,
+            total_frames: None,
+            estimated_time_remaining: eta,
+            message: Some(format!("Encoding: {}%", progress)),
+        });
+    });
+    if let Some(path) = graph_file {
+        let _ = fs::remove_file(path);
+    }
+    result?;
+
+    get_result(&output_path)
+}
+
+/// Run FFmpeg, reporting percent done and seconds left, until it ends or is cancelled
+fn run_export(
+    mut cmd: std::process::Command,
+    total_duration: f64,
+    output_path: &str,
+    cancel_flag: &AtomicBool,
+    on_progress: &dyn Fn(u8, Option<f64>),
+) -> Result<(), String> {
+    cmd.stdin(Stdio::null())
+       .stdout(Stdio::piped())
        .stderr(Stdio::piped());
 
     let mut child = cmd.spawn()
@@ -465,49 +515,27 @@ pub fn export_video_from_segments(
 
     // Parse progress from stdout
     if let Some(stdout) = child.stdout.take() {
-        let reader = BufReader::new(stdout);
         let start_time = std::time::Instant::now();
 
-        for line in reader.lines() {
+        for line in BufReader::new(stdout).lines() {
             if cancel_flag.load(Ordering::SeqCst) {
-                // Kill process and delete partial output
+                // Stop FFmpeg and delete partial output
                 let _ = child.kill();
-                let _ = std::fs::remove_file(&output_path);
+                let _ = child.wait();
+                let _ = std::fs::remove_file(output_path);
                 return Err("Export cancelled".to_string());
             }
 
             let line = line.map_err(|e| format!("Failed to read output: {}", e))?;
 
-            // Parse out_time_ms for progress (format: out_time_ms=12345678)
-            if line.starts_with("out_time_ms=") {
-                let elapsed_ms = line.split('=')
-                    .nth(1)
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .unwrap_or(0);
-
-                let progress = if total_duration > 0.0 {
-                    ((elapsed_ms as f64 / 1_000_000.0) / total_duration * 100.0) as u8
-                } else {
-                    0
-                };
-
-                // Calculate ETA
-                let elapsed_sec = start_time.elapsed().as_secs_f64();
-                let eta = if progress > 0 {
-                    Some((elapsed_sec / progress as f64) * (100.0 - progress as f64))
-                } else {
-                    None
-                };
-
-                let _ = app.emit("export-progress", models::ExportProgress {
-                    stage: "encoding".to_string(),
-                    progress,
-                    current_frame: None,
-                    total_frames: None,
-                    estimated_time_remaining: eta,
-                    message: Some(format!("Encoding: {}%", progress)),
-                });
-            }
+            // out_time_ms is in microseconds, despite its name
+            let Some(done) = line.strip_prefix("out_time_ms=").and_then(|v| v.parse::<f64>().ok()) else {
+                continue;
+            };
+            let fraction = (done / 1_000_000.0 / total_duration.max(0.001)).clamp(0.0, 1.0);
+            let eta = (fraction > 0.01)
+                .then(|| start_time.elapsed().as_secs_f64() * (1.0 - fraction) / fraction);
+            on_progress((fraction * 100.0) as u8, eta);
         }
     }
 
@@ -518,11 +546,7 @@ pub fn export_video_from_segments(
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("FFmpeg export failed: {}", stderr));
     }
-
-    // Clean up concat file
-    let _ = std::fs::remove_file(&concat_file);
-
-    get_result(&output_path)
+    Ok(())
 }
 
 /// Get the global export cancellation flag

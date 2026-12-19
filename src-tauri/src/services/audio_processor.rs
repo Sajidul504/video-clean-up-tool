@@ -6,7 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::process::Command;
 
 /// Audio analysis result
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,7 +40,7 @@ pub struct SilenceDetectionConfig {
     pub min_duration: f64,
     /// Amplitude threshold (0-1) below which is considered silence
     pub amplitude_threshold: f64,
-    /// Padding to add before/after silence in seconds
+    /// Pause to leave next to speech on each side of a silence, in seconds
     pub padding: f64,
 }
 
@@ -76,6 +75,99 @@ impl Default for AudioAnalysisConfig {
     }
 }
 
+/// Sample rate used for analysis. Audio is always resampled to this rate first,
+/// so times never depend on the rate of the original recording.
+pub const ANALYSIS_SAMPLE_RATE: u32 = 16_000;
+
+/// Loudness of a recording in 10 ms steps, with silence thresholds that fit it.
+pub struct Loudness {
+    /// Loudness per step in dBFS
+    pub db: Vec<f32>,
+    /// Anything below this counts as silence, per step
+    pub threshold_db: Vec<f32>,
+}
+
+impl Loudness {
+    /// Length of one step in seconds
+    pub const STEP: f64 = 0.01;
+
+    /// Length of the stretches that get their own threshold, in steps
+    const WINDOW: usize = 1000;
+    /// Distance between the starts of two stretches, in steps
+    const HOP: usize = 100;
+
+    /// Measure loudness and pick thresholds.
+    ///
+    /// `base_amplitude` is the requested threshold (0-1). It is raised above the
+    /// background noise of a noisy recording and lowered for a quiet one, so that
+    /// hiss still counts as silence and quiet speech does not.
+    pub fn measure(samples: &[f32], sample_rate: u32, base_amplitude: f64) -> Self {
+        let step = (sample_rate as usize / 100).max(1);
+        let half = step / 2;
+        let db: Vec<f32> = (0..samples.len().div_ceil(step))
+            .map(|i| {
+                let from = (i * step).saturating_sub(half);
+                let to = ((i + 1) * step + half).min(samples.len());
+                let window = &samples[from..to];
+                let power = window.iter().map(|s| s * s).sum::<f32>() / window.len() as f32;
+                10.0 * (power + 1e-9).log10()
+            })
+            .collect();
+
+        // Background noise and speech level of a stretch
+        let levels = |part: &[f32]| {
+            let mut sorted = part.to_vec();
+            sorted.sort_by(f32::total_cmp);
+            let percentile = |p: usize| sorted.get(sorted.len() * p / 100).copied().unwrap_or(-90.0);
+            (percentile(5), percentile(90))
+        };
+        let base_db = 20.0 * (base_amplitude.max(1e-4) as f32).log10();
+        let threshold = |(noise, speech): (f32, f32)| base_db.max(noise + 8.0).min(speech - 12.0);
+
+        // One recording can hold a loud and a quiet speaker, so every stretch with
+        // speech gets its own threshold. Where stretches overlap the lowest one
+        // counts: missing a silence is better than cutting off quiet speech.
+        let overall = levels(&db);
+        let mut local = vec![f32::INFINITY; db.len()];
+        for start in (0..db.len()).step_by(Self::HOP) {
+            let end = (start + Self::WINDOW).min(db.len());
+            let start = end.saturating_sub(Self::WINDOW);
+            let (noise, speech) = levels(&db[start..end]);
+            let has_speech = speech - noise >= 15.0 && speech >= overall.1 - 25.0;
+            if has_speech {
+                let value = threshold((noise, speech));
+                local[start..end].iter_mut().for_each(|t| *t = t.min(value));
+            }
+            if end == db.len() {
+                break;
+            }
+        }
+        let fallback = threshold(overall);
+        let threshold_db =
+            local.into_iter().map(|t| if t.is_finite() { t } else { fallback }).collect();
+
+        Self { db, threshold_db }
+    }
+
+    pub fn is_loud(&self, step: usize) -> bool {
+        self.db.get(step).is_some_and(|&db| db >= self.threshold_db[step])
+    }
+
+    /// Runs of sound as (first step, end step), ignoring gaps of up to `max_gap`
+    /// steps inside a run and runs shorter than `min_len` steps.
+    pub fn loud_runs(&self, max_gap: usize, min_len: usize) -> Vec<(usize, usize)> {
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for i in (0..self.db.len()).filter(|&i| self.is_loud(i)) {
+            match runs.last_mut() {
+                Some(run) if i - run.1 <= max_gap => run.1 = i + 1,
+                _ => runs.push((i, i + 1)),
+            }
+        }
+        runs.retain(|run| run.1 - run.0 >= min_len);
+        runs
+    }
+}
+
 /// Analyze audio for silences using FFmpeg CLI
 pub fn analyze_audio(
     video_path: &str,
@@ -92,7 +184,7 @@ pub fn analyze_audio(
     let audio_samples = extract_audio_samples(video_path)?;
 
     // Detect silences
-    let silences = detect_silences(&audio_samples, sample_rate, &config.silence)?;
+    let silences = detect_silences(&audio_samples, ANALYSIS_SAMPLE_RATE, &config.silence)?;
 
     Ok(AudioAnalysisResult {
         duration,
@@ -104,7 +196,7 @@ pub fn analyze_audio(
 
 /// Get audio duration and metadata using ffprobe
 fn get_audio_info(video_path: &str) -> Result<(f64, u32, u32), String> {
-    let output = Command::new("ffprobe")
+    let output = super::hidden_command("ffprobe")
         .args([
             "-v", "quiet",
             "-print_format", "json",
@@ -140,7 +232,7 @@ fn get_audio_info(video_path: &str) -> Result<(f64, u32, u32), String> {
         .unwrap_or(2) as u32;
 
     // Get duration from format
-    let format_output = Command::new("ffprobe")
+    let format_output = super::hidden_command("ffprobe")
         .args([
             "-v", "quiet",
             "-show_entries", "format=duration",
@@ -161,13 +253,13 @@ fn get_audio_info(video_path: &str) -> Result<(f64, u32, u32), String> {
 
 /// Extract raw audio samples using FFmpeg
 fn extract_audio_samples(video_path: &str) -> Result<Vec<f32>, String> {
-    let output = Command::new("ffmpeg")
+    let output = super::hidden_command("ffmpeg")
         .args([
             "-i", video_path,
             "-vn",
             "-acodec", "pcm_f32le",
             "-ac", "1",
-            "-ar", "48000",
+            "-ar", &ANALYSIS_SAMPLE_RATE.to_string(),
             "-f", "f32le",
             "-",
         ])
@@ -196,6 +288,10 @@ fn extract_audio_samples(video_path: &str) -> Result<Vec<f32>, String> {
 }
 
 /// Detect silence segments from audio samples
+///
+/// `padding` seconds of pause are left next to speech, so cutting a silence never
+/// clips the end or start of a word. The start and end of the file have no speech
+/// next to them and are not padded.
 fn detect_silences(
     samples: &[f32],
     sample_rate: u32,
@@ -205,68 +301,43 @@ fn detect_silences(
         return Ok(Vec::new());
     }
 
-    let mut silences = Vec::new();
-    let window_size = (sample_rate as usize * 10) / 1000; // 10ms windows
-    let mut in_silence = false;
-    let mut silence_start = 0usize;
+    let loudness = Loudness::measure(samples, sample_rate, config.amplitude_threshold);
+    let total = samples.len() as f64 / sample_rate as f64;
 
-    for (i, chunk) in samples.chunks(window_size).enumerate() {
-        // Calculate RMS of window
-        let rms: f32 = if chunk.is_empty() {
-            0.0
-        } else {
-            let sum_squares: f32 = chunk.iter().map(|&s| s * s).sum();
-            (sum_squares / chunk.len() as f32).sqrt()
-        };
-
-        let current_time = (i * window_size) as f64 / sample_rate as f64;
-
-        if rms < config.amplitude_threshold as f32 {
-            if !in_silence {
-                silence_start = i * window_size;
-                in_silence = true;
-            }
-        } else {
-            if in_silence {
-                let silence_end = i * window_size;
-                let start_time = silence_start as f64 / sample_rate as f64;
-                let end_time = silence_end as f64 / sample_rate as f64;
-                let duration = end_time - start_time;
-
-                if duration >= config.min_duration {
-                    let padded_start = (start_time - config.padding).max(0.0);
-                    let padded_end = end_time + config.padding;
-
-                    silences.push(SilenceSegment {
-                        start: padded_start,
-                        end: padded_end,
-                        duration: padded_end - padded_start,
-                        confidence: calculate_silence_confidence(rms, config.amplitude_threshold as f32),
-                    });
-                }
-                in_silence = false;
-            }
-        }
+    // Sounds shorter than 50 ms (clicks, lip noise) do not end a silence.
+    let mut quiet = Vec::new();
+    let mut cursor = 0usize;
+    for (from, to) in loudness.loud_runs(3, 5) {
+        quiet.push((cursor, from));
+        cursor = to;
     }
+    quiet.push((cursor, loudness.db.len()));
 
-    // Handle silence at end
-    if in_silence {
-        let silence_end = samples.len();
-        let start_time = silence_start as f64 / sample_rate as f64;
-        let end_time = silence_end as f64 / sample_rate as f64;
-        let duration = end_time - start_time;
-
-        if duration >= config.min_duration {
-            let padded_start = (start_time - config.padding).max(0.0);
-            let padded_end = (end_time + config.padding).min(samples.len() as f64 / sample_rate as f64);
-
-            silences.push(SilenceSegment {
-                start: padded_start,
-                end: padded_end,
-                duration: padded_end - padded_start,
-                confidence: 0.9,
-            });
+    let mut silences = Vec::new();
+    for (from, to) in quiet {
+        let raw_start = from as f64 * Loudness::STEP;
+        let raw_end = (to as f64 * Loudness::STEP).min(total);
+        if raw_end - raw_start < config.min_duration {
+            continue;
         }
+
+        let start = if from == 0 { 0.0 } else { raw_start + config.padding };
+        let end = if to == loudness.db.len() { total } else { raw_end - config.padding };
+        if end - start < 0.05 {
+            continue;
+        }
+
+        let amplitude = |db: &[f32]| 10f32.powf(db[from..to].iter().sum::<f32>() / (to - from) as f32 / 20.0);
+        let quietness = calculate_silence_confidence(
+            amplitude(&loudness.db),
+            amplitude(&loudness.threshold_db),
+        );
+        silences.push(SilenceSegment {
+            start,
+            end,
+            duration: end - start,
+            confidence: 0.5 + 0.5 * quietness,
+        });
     }
 
     Ok(silences)
@@ -282,7 +353,7 @@ fn calculate_silence_confidence(rms: f32, threshold: f32) -> f64 {
 
 /// Get audio duration without processing full file
 pub fn get_audio_duration(video_path: &str) -> Result<f64, String> {
-    let output = Command::new("ffprobe")
+    let output = super::hidden_command("ffprobe")
         .args([
             "-v", "quiet",
             "-show_entries", "format=duration",
@@ -343,5 +414,67 @@ mod tests {
         let result = detect_silences(&[], 48000, &SilenceDetectionConfig::default());
         assert!(result.is_ok());
         assert!(result.unwrap().is_empty());
+    }
+
+    /// Speech-like tone in the given (start, end) ranges over constant noise.
+    fn recording(secs: f64, rate: u32, speech: &[(f64, f64)], level: f32, noise: f32) -> Vec<f32> {
+        (0..(secs * rate as f64) as usize)
+            .map(|i| {
+                let t = i as f64 / rate as f64;
+                let hiss = if i % 2 == 0 { noise } else { -noise };
+                let voiced = speech.iter().any(|&(a, b)| t >= a && t < b);
+                hiss + if voiced { (t * 880.0).sin() as f32 * level } else { 0.0 }
+            })
+            .collect()
+    }
+
+    fn assert_one_silence(samples: &[f32], rate: u32, start: f64, end: f64) {
+        let found = detect_silences(samples, rate, &SilenceDetectionConfig::default()).unwrap();
+        assert_eq!(found.len(), 1, "{:?}", found);
+        assert!((found[0].start - start).abs() < 0.03, "{:?}", found);
+        assert!((found[0].end - end).abs() < 0.03, "{:?}", found);
+        assert!(found[0].confidence >= 0.5);
+    }
+
+    #[test]
+    fn silence_leaves_a_pause_next_to_speech() {
+        let samples = recording(6.0, 16_000, &[(0.0, 2.0), (4.0, 6.0)], 0.5, 0.0005);
+        assert_one_silence(&samples, 16_000, 2.1, 3.9);
+    }
+
+    #[test]
+    fn silence_is_found_in_noisy_and_in_quiet_recordings() {
+        let noisy = recording(6.0, 16_000, &[(0.0, 2.0), (4.0, 6.0)], 0.6, 0.03);
+        assert_one_silence(&noisy, 16_000, 2.1, 3.9);
+
+        // Quieter than the default threshold throughout: speech must not be cut.
+        let quiet = recording(6.0, 16_000, &[(0.0, 2.0), (4.0, 6.0)], 0.015, 0.0002);
+        assert_one_silence(&quiet, 16_000, 2.1, 3.9);
+    }
+
+    #[test]
+    fn quiet_speech_next_to_loud_speech_is_not_silence() {
+        // Two clips joined: a quiet one (-41 dB), then a loud one (-21 dB) with more noise.
+        let mut samples = recording(15.0, 16_000, &[(0.0, 5.0), (7.0, 15.0)], 0.012, 0.0002);
+        samples.extend(recording(15.0, 16_000, &[(0.0, 6.0), (8.0, 15.0)], 0.12, 0.002));
+        let found = detect_silences(&samples, 16_000, &SilenceDetectionConfig::default()).unwrap();
+        assert_eq!(found.len(), 2, "{:?}", found);
+        assert!((found[0].start - 5.1).abs() < 0.03 && (found[0].end - 6.9).abs() < 0.03, "{:?}", found);
+        assert!((found[1].start - 21.1).abs() < 0.03 && (found[1].end - 22.9).abs() < 0.03, "{:?}", found);
+    }
+
+    #[test]
+    fn long_silence_with_only_noise_is_found() {
+        let samples = recording(60.0, 16_000, &[(0.0, 5.0), (50.0, 60.0)], 0.3, 0.002);
+        assert_one_silence(&samples, 16_000, 5.1, 49.9);
+    }
+
+    #[test]
+    fn short_pauses_and_clicks_are_not_silences() {
+        let pause = recording(4.0, 16_000, &[(0.0, 2.0), (2.3, 4.0)], 0.5, 0.0005);
+        assert!(detect_silences(&pause, 16_000, &SilenceDetectionConfig::default()).unwrap().is_empty());
+
+        let click = recording(6.0, 16_000, &[(0.0, 2.0), (3.0, 3.01), (4.0, 6.0)], 0.5, 0.0005);
+        assert_one_silence(&click, 16_000, 2.1, 3.9);
     }
 }

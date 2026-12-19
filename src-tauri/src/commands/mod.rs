@@ -19,7 +19,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use tauri::{AppHandle, Emitter};
-use tokio::runtime::Runtime;
 
 /// Simple greeting command for testing
 #[tauri::command]
@@ -113,6 +112,12 @@ pub fn get_working_dir() -> Result<String, String> {
         .ok_or("Failed to convert working directory path to string".to_string())
 }
 
+/// Get the original videos a working media file was made from (empty if unknown)
+#[tauri::command]
+pub fn get_working_media_sources(video_path: String) -> Vec<services::original_export::WorkingMediaSource> {
+    services::original_export::load_sources(&video_path).unwrap_or_default()
+}
+
 /// Get the duration of the working media file
 #[tauri::command]
 pub fn get_video_duration(video_path: String) -> Result<f64, String> {
@@ -151,7 +156,7 @@ pub fn detect_fillers_async(video_path: String, clip_id: String, app: AppHandle)
     thread::spawn(move || {
         let config = filler_detector::FillerDetectionConfig::default();
 
-        match filler_detector::detect_fillers_from_audio(&video_path, &config) {
+        match filler_detector::detect_fillers_from_audio(&video_path, &config, Some(&app), &|_, _| {}) {
             Ok(detections) => {
                 let _ = app.emit("filler-detection-complete", FillerDetectionPayload {
                     clip_id,
@@ -172,86 +177,35 @@ pub fn detect_fillers_async(video_path: String, clip_id: String, app: AppHandle)
 
 /// Full analysis: combines silence and filler detection
 #[tauri::command]
-pub fn analyze_video_full(video_path: String, clip_id: String, app: AppHandle) -> Result<(), String> {
-    let clip_id_clone = clip_id.clone();
-
+pub fn analyze_video_full(
+    video_path: String,
+    clip_id: String,
+    settings: Option<services::analysis::DetectionSettings>,
+    app: AppHandle,
+) -> Result<(), String> {
     thread::spawn(move || {
-        let rt = Runtime::new().unwrap();
-
-        rt.block_on(async {
-            // Emit progress
+        let emit_progress = |progress: u8, stage: &str| {
             let _ = app.emit("analysis-progress", AnalysisProgress {
-                clip_id: clip_id_clone.clone(),
-                stage: "Starting analysis".to_string(),
-                progress: 0,
+                clip_id: clip_id.clone(),
+                stage: stage.to_string(),
+                progress,
             });
+        };
 
-            // Step 1: Analyze audio for silences
-            let audio_config = audio_processor::AudioAnalysisConfig::default();
-            let audio_result = match audio_processor::analyze_audio(&video_path, &audio_config) {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = app.emit("analysis-error", ErrorPayload {
-                        clip_id: clip_id_clone.clone(),
-                        error: format!("Audio analysis failed: {}", e),
-                    });
-                    return;
-                }
-            };
-
-            let _ = app.emit("analysis-progress", AnalysisProgress {
-                clip_id: clip_id_clone.clone(),
-                stage: "Detecting filler words".to_string(),
-                progress: 50,
-            });
-
-            // Step 2: Detect filler words
-            let filler_config = filler_detector::FillerDetectionConfig::default();
-            let filler_detections = match filler_detector::detect_fillers_from_audio(&video_path, &filler_config) {
-                Ok(d) => d,
-                Err(e) => {
-                    let _ = app.emit("analysis-error", ErrorPayload {
-                        clip_id: clip_id_clone.clone(),
-                        error: format!("Filler detection failed: {}", e),
-                    });
-                    return;
-                }
-            };
-
-            let _ = app.emit("analysis-progress", AnalysisProgress {
-                clip_id: clip_id_clone.clone(),
-                stage: "Generating segments".to_string(),
-                progress: 80,
-            });
-
-            // Step 3: Generate timeline segments
-            let segment_config = segment_analyzer::SegmentAnalysisConfig::default();
-            let analysis_result = segment_analyzer::generate_segments(
-                &clip_id_clone,
-                &audio_result,
-                &filler_detections,
-                &segment_config,
-            );
-
-            // Calculate edit statistics
-            let stats = segment_analyzer::calculate_edit_stats(
-                &analysis_result.segments,
-                audio_result.duration,
-            );
-
-            let _ = app.emit("analysis-progress", AnalysisProgress {
-                clip_id: clip_id_clone.clone(),
-                stage: "Complete".to_string(),
-                progress: 100,
-            });
-
-            // Emit final result
-            let _ = app.emit("analysis-complete", FullAnalysisPayload {
-                clip_id: clip_id_clone,
-                segments: analysis_result.segments,
-                statistics: stats,
-            });
-        });
+        let settings = settings.unwrap_or_default();
+        match services::analysis::analyze_video(&video_path, &clip_id, &settings, Some(&app), &emit_progress) {
+            Ok((segments, statistics)) => {
+                emit_progress(100, "Complete");
+                let _ = app.emit("analysis-complete", FullAnalysisPayload {
+                    clip_id: clip_id.clone(),
+                    segments,
+                    statistics,
+                });
+            }
+            Err(error) => {
+                let _ = app.emit("analysis-error", ErrorPayload { clip_id: clip_id.clone(), error });
+            }
+        }
     });
 
     Ok(())
@@ -644,7 +598,10 @@ pub fn export_video(
             message: Some("Preparing export...".to_string()),
         });
 
-        match video_stitcher::export_video_from_segments(segments, output_path, resolution, quality, cancel_flag, &app) {
+        let on_progress = |progress| {
+            let _ = app.emit("export-progress", progress);
+        };
+        match video_stitcher::export_video_from_segments(segments, output_path, resolution, quality, cancel_flag, &on_progress) {
             Ok(result) => {
                 let _ = app.emit("export-complete", result);
             }

@@ -93,8 +93,7 @@ pub fn get_active_model() -> WhisperModel {
         }
     }
 
-    // Default to Small model
-    WhisperModel::Small
+    WhisperModel::default()
 }
 
 /// Set the active model preference
@@ -165,9 +164,7 @@ pub async fn download_model_async(
         .map_err(|e| format!("Failed to create models directory: {}", e))?;
 
     // Download URL from HuggingFace (whisper.cpp models)
-    let base_url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
-    let filename = format!("ggml-{}.bin", model.model_name());
-    let url = format!("{}/{}", base_url, filename);
+    let url = model.download_url();
     println!("[MODEL DOWNLOAD] Download URL: {}", url);
 
     // Emit download start event
@@ -474,10 +471,7 @@ pub fn get_model_download_url(model_name: &str) -> Result<String, String> {
     let model = WhisperModel::from_str(model_name)
         .ok_or_else(|| format!("Invalid model name: {}", model_name))?;
 
-    let base_url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
-    let filename = format!("ggml-{}.bin", model.model_name());
-
-    Ok(format!("{}/{}", base_url, filename))
+    Ok(model.download_url())
 }
 
 /// Delete a downloaded model (sync version for Tauri command)
@@ -519,8 +513,9 @@ mod tests {
 
     #[test]
     fn test_get_active_model_default() {
+        // Without a choice in Settings, the bundled default is used
         let active = get_active_model();
-        assert_eq!(active, WhisperModel::Small);
+        assert_eq!(active, WhisperModel::default());
     }
 
     #[test]
@@ -542,13 +537,20 @@ mod tests {
 
     #[test]
     fn test_download_url_all_models() {
-        let model_names = vec!["tiny", "base", "small", "medium", "large"];
+        // The large model is published under its version number
+        let model_files = [
+            ("tiny", "ggml-tiny.bin"),
+            ("base", "ggml-base.bin"),
+            ("small", "ggml-small.bin"),
+            ("medium", "ggml-medium.bin"),
+            ("large", "ggml-large-v3.bin"),
+        ];
 
-        for name in model_names {
+        for (name, file) in model_files {
             let url = get_model_download_url(name).unwrap();
             assert!(url.contains("huggingface.co"));
             assert!(url.contains("ggerganov/whisper.cpp"));
-            assert!(url.contains(&format!("ggml-{}.bin", name)));
+            assert!(url.ends_with(file), "{}", url);
         }
     }
 

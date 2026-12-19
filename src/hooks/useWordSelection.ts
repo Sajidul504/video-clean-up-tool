@@ -137,10 +137,8 @@ export function useWordSelection(
             const nodeRange = document.createRange();
             nodeRange.selectNodeContents(node);
 
-            const startToStart = range.compareBoundaryPoints(range.START_TO_START, nodeRange);
             const startToEnd = range.compareBoundaryPoints(range.START_TO_END, nodeRange);
             const endToStart = range.compareBoundaryPoints(range.END_TO_START, nodeRange);
-            const endToEnd = range.compareBoundaryPoints(range.END_TO_END, nodeRange);
 
             // If selection overlaps with this text node at all
             if (startToEnd <= 0 && endToStart >= 0) {

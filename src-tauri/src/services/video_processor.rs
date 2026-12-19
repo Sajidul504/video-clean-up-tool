@@ -8,7 +8,6 @@
 use crate::models::VideoMetadata;
 use base64::Engine;
 use std::path::Path;
-use std::process::Command;
 use std::thread;
 use tauri::{AppHandle, Emitter};
 
@@ -25,7 +24,7 @@ pub fn get_video_metadata(video_path: &str) -> Result<VideoMetadata, String> {
     }
 
     // Use ffprobe to get JSON metadata
-    let output = Command::new("ffprobe")
+    let output = super::hidden_command("ffprobe")
         .args([
             "-v", "quiet",
             "-print_format", "json",
@@ -147,7 +146,7 @@ pub fn extract_frame(video_path: &str, timestamp_sec: f64) -> Result<String, Str
     }
 
     // Use ffmpeg to extract a single frame as PNG to stdout
-    let output = Command::new("ffmpeg")
+    let output = super::hidden_command("ffmpeg")
         .args([
             "-ss", &timestamp_sec.to_string(),
             "-i", video_path,

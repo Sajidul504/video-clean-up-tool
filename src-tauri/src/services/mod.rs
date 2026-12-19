@@ -10,18 +10,35 @@
  * - No blocking commands
  */
 
+pub mod analysis;
 pub mod audio_extractor;
 pub mod audio_processor;
 pub mod crash_recovery;
 pub mod filler_detector;
 pub mod model_manager;
+pub mod original_export;
 pub mod project_io;
 pub mod segment_analyzer;
 pub mod settings;
+pub mod speech_timing;
 pub mod transcription;
 pub mod video_processor;
 pub mod video_stitcher;
 pub mod waveform;
+
+/// Create a command for a helper program (FFmpeg, ffprobe) that does not flash
+/// a console window on Windows.
+pub(crate) fn hidden_command(program: &str) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
 
 // Re-exports for convenience
 pub use audio_extractor::extract_audio;

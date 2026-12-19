@@ -4,7 +4,7 @@
  * source: Phase 05-02 - Export Hook
  *
  * Custom hook for managing video export operations.
- * Handles segment generation from transcript state and export lifecycle.
+ * Handles segment generation from the kept ranges and export lifecycle.
  */
 
 import { useState, useCallback, useEffect } from "react";
@@ -13,7 +13,7 @@ import { listen } from "@tauri-apps/api/event";
 import { toast } from "sonner";
 import type { ExportSettings } from "../types/export-settings";
 import type { ExportProgress } from "../types/export-progress";
-import type { TranscriptionWord } from "../types/transcript";
+import { totalSeconds, type TimeRange } from "../utils/edit-ranges";
 
 /**
  * Export segment for stitching video fragments.
@@ -36,10 +36,8 @@ export interface ExportSegment {
 export interface UseExportOptions {
   /** Path to the source video file */
   videoPath: string;
-  /** All transcribed words from the video */
-  words: TranscriptionWord[];
-  /** Set of word IDs marked for deletion (excluded from export) */
-  deletedWordIds: Set<string>;
+  /** Parts of the video to keep, in order */
+  keptRanges: TimeRange[];
 }
 
 /**
@@ -48,6 +46,7 @@ export interface UseExportOptions {
 export type ExportErrorCode =
   | "NO_ACTIVE_CONTENT"
   | "INVALID_OUTPUT_PATH"
+  | "SOURCE_MISSING"
   | "FFMPEG_ERROR"
   | "DISK_FULL"
   | "PERMISSION_DENIED"
@@ -105,8 +104,6 @@ interface UseExportReturn {
   resetExport: () => void;
 }
 
-const SEGMENT_GAP_THRESHOLD = 0.5; // Max gap (seconds) to merge consecutive words
-
 /**
  * Classify error messages into structured ExportError objects.
  * Converts technical errors into user-friendly messages with recovery guidance.
@@ -114,12 +111,30 @@ const SEGMENT_GAP_THRESHOLD = 0.5; // Max gap (seconds) to merge consecutive wor
 function classifyError(error: string): ExportError {
   const lower = error.toLowerCase();
 
+  // The backend already explains what to do about the original videos
+  if (lower.includes("original video is missing")) {
+    return {
+      code: "SOURCE_MISSING",
+      message: "Original video not found",
+      details: error,
+      recoverable: true,
+    };
+  }
+  if (lower.includes("cannot replace an original")) {
+    return {
+      code: "INVALID_OUTPUT_PATH",
+      message: "Choose a different file name",
+      details: error,
+      recoverable: true,
+    };
+  }
+
   // No active content
   if (lower.includes("no segments") || lower.includes("empty") || lower.includes("no active content")) {
     return {
       code: "NO_ACTIVE_CONTENT",
       message: "No active content to export",
-      details: "All words in the transcript are marked for deletion. Restore some words before exporting.",
+      details: "Everything is marked for removal. Restore some parts before exporting.",
       recoverable: true,
     };
   }
@@ -201,7 +216,7 @@ function deserializeError(errorStr: string | null): ExportError | null {
 /**
  * Custom hook for managing video export operations.
  *
- * Converts active transcript words into export segments, invokes the
+ * Converts the kept ranges into export segments, invokes the
  * Rust backend export command, and tracks progress via events.
  */
 export function useExport(): UseExportReturn {
@@ -230,60 +245,6 @@ export function useExport(): UseExportReturn {
       });
     }
   }, [exportError]);
-
-  /**
-   * Convert active words into export segments.
-   * Groups consecutive active words into continuous segments.
-   * Words within SEGMENT_GAP_THRESHOLD are merged into one segment.
-   */
-  const createExportSegments = useCallback(
-    (words: TranscriptionWord[], deletedWordIds: Set<string>, videoPath: string): ExportSegment[] => {
-      // Filter and sort active words
-      const activeWords = words
-        .filter((word) => !deletedWordIds.has(word.id))
-        .sort((a, b) => a.startTime - b.startTime);
-
-      if (activeWords.length === 0) return [];
-
-      const segments: ExportSegment[] = [];
-      let currentSegment: { start: number; end: number } | null = null;
-
-      for (const word of activeWords) {
-        if (currentSegment === null) {
-          // Start new segment
-          currentSegment = { start: word.startTime, end: word.endTime };
-        } else {
-          // Check if this word continues the current segment
-          if (word.startTime - currentSegment.end <= SEGMENT_GAP_THRESHOLD) {
-            // Extend current segment
-            currentSegment.end = Math.max(currentSegment.end, word.endTime);
-          } else {
-            // Gap detected - save current segment and start new one
-            segments.push({
-              video_path: videoPath,
-              start_time: currentSegment.start,
-              end_time: currentSegment.end,
-              duration: currentSegment.end - currentSegment.start,
-            });
-            currentSegment = { start: word.startTime, end: word.endTime };
-          }
-        }
-      }
-
-      // Don't forget the last segment
-      if (currentSegment) {
-        segments.push({
-          video_path: videoPath,
-          start_time: currentSegment.start,
-          end_time: currentSegment.end,
-          duration: currentSegment.end - currentSegment.start,
-        });
-      }
-
-      return segments;
-    },
-    []
-  );
 
   /**
    * Validate export conditions before starting.
@@ -322,17 +283,13 @@ export function useExport(): UseExportReturn {
       }
 
       // Check for active content
-      const activeWords = options.words.filter(
-        (w) => !options.deletedWordIds.has(w.id)
-      );
-
-      if (activeWords.length === 0) {
+      if (options.keptRanges.length === 0) {
         return {
           valid: false,
           error: {
             code: "NO_ACTIVE_CONTENT",
             message: "No active content",
-            details: "All words are deleted. Restore some content before exporting.",
+            details: "Everything is marked for removal. Restore some parts before exporting.",
             recoverable: true,
           },
           warnings: [],
@@ -340,25 +297,18 @@ export function useExport(): UseExportReturn {
       }
 
       // Check if export would be very short (warning only)
-      const segments = createExportSegments(
-        options.words,
-        options.deletedWordIds,
-        options.videoPath
-      );
-      const totalDuration = segments.reduce((sum, s) => sum + s.duration, 0);
-
-      if (totalDuration < 1) {
+      if (totalSeconds(options.keptRanges) < 1) {
         warnings.push("Exported video will be very short (less than 1 second)");
       }
 
       return { valid: true, warnings };
     },
-    [createExportSegments]
+    []
   );
 
   /**
    * Start export with given options and settings.
-   * Creates export segments from transcript state and invokes Rust backend.
+   * Creates export segments from the kept ranges and invokes Rust backend.
    */
   const startExport = useCallback(
     async (options: UseExportOptions, settings: ExportSettings) => {
@@ -375,10 +325,12 @@ export function useExport(): UseExportReturn {
         console.warn("Export warnings:", validation.warnings);
       }
 
-      const { videoPath, words, deletedWordIds } = options;
-
-      // Create export segments from active words
-      const segments = createExportSegments(words, deletedWordIds, videoPath);
+      const segments: ExportSegment[] = options.keptRanges.map(({ start, end }) => ({
+        video_path: options.videoPath,
+        start_time: start,
+        end_time: end,
+        duration: end - start,
+      }));
 
       setIsExporting(true);
       setExportErrorStr(null);
@@ -441,7 +393,7 @@ export function useExport(): UseExportReturn {
         setIsExporting(false);
       }
     },
-    [validateExport, createExportSegments]
+    [validateExport]
   );
 
   /**

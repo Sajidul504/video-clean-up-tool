@@ -12,6 +12,7 @@
 
 import { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { Video, Upload, Film, Loader2, Mic } from "lucide-react";
+import { toast } from "sonner";
 import { open } from "@tauri-apps/plugin-dialog";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
@@ -36,11 +37,13 @@ import { useTemporalStore } from "./hooks/useTemporalStore";
 import { getLastProjectPath, setLastProjectPath } from "./store/storePersistence";
 import { useRecentProjectsStore } from "./hooks/useRecentProjects";
 import { saveProjectDialog, writeProjectFile, openProjectDialog } from "./utils/fileDialog";
+import { getKeptRanges, getRemovedRanges, getTranscriptCuts, toEditedTime } from "./utils/edit-ranges";
 import { createVideoClip } from "./models/VideoClip";
 import type { VideoClip, Segment } from "./types";
 import type { TranscriptionWord } from "./types/transcript";
 import type { WaveformData } from "./types/video-metadata";
 import type { ProjectFile } from "./types/project-file";
+import type { DetectionSettings } from "./services/analysis-service";
 
 // Default zoom level (pixels per second)
 const DEFAULT_ZOOM = 50;
@@ -49,6 +52,19 @@ const MAX_ZOOM = 500;
 
 // Working file name
 const WORKING_VIDEO = "timeline_proxy.mp4";
+
+// Clip ID used for the transcript and analysis of the working video
+const WORKING_VIDEO_ID = "working-video";
+
+/** An original video and its place in the working video */
+interface WorkingMediaSource {
+  path: string;
+  start: number;
+  duration: number;
+}
+
+const sameVideos = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((path, index) => path === b[index]);
 
 function App() {
   // Project state
@@ -76,13 +92,18 @@ function App() {
   // Timeline state
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [waveform, setWaveform] = useState<WaveformData | undefined>();
-  const [_segments, setSegments] = useState<Segment[]>([]);
 
   // Working media state
   const [workingDir, setWorkingDir] = useState<string | null>(null);
   const [_workingVideoPath, setWorkingVideoPath] = useState<string | null>(null);
   const [workingVideoSrc, setWorkingVideoSrc] = useState<string | null>(null);
   const [workingDuration, setWorkingDuration] = useState(0);
+  // Original videos the working video was made from, in order
+  const [workingVideos, setWorkingVideos] = useState<string[]>([]);
+  // Videos the current transcript and analysis belong to
+  const editedVideosRef = useRef<string[] | null>(null);
+  // Videos the running analysis was started for
+  const analyzedVideosRef = useRef<string[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingProgress, _setProcessingProgress] = useState(0);
   const [processingStage, _setProcessingStage] = useState("");
@@ -125,12 +146,29 @@ function App() {
   const triggerAutosaveRef = useRef<(() => void) | null>(null);
 
   // Analysis state
-  const { state: analysis, analyzeVideo, reset: resetAnalysis } = useAnalysis({
+  const {
+    state: analysis,
+    analyzeVideo,
+    toggleSegment,
+    restore: restoreAnalysis,
+    reset: resetAnalysis,
+  } = useAnalysis({
     onAnalysisComplete: () => {
+      editedVideosRef.current = analyzedVideosRef.current;
       // Trigger autosave after analysis
       triggerAutosaveRef.current?.();
     },
   });
+
+  // Original videos of the project, in timeline order
+  const clipPaths = useMemo(
+    () => [...clips].sort((a, b) => a.order - b.order).map((clip) => clip.filePath),
+    [clips]
+  );
+
+  // The working video on disk can belong to another project or to an earlier clip list
+  const workingVideoReady =
+    workingVideoSrc !== null && clipPaths.length > 0 && sameVideos(workingVideos, clipPaths);
 
   // Build project file data for saving/autosave
   const buildProjectData = useCallback((): ProjectFile | null => {
@@ -161,6 +199,10 @@ function App() {
         paragraphs: transcriptStore.paragraphs,
         editMode: transcriptStore.editMode,
       },
+      analysis: analysis.statistics
+        ? { segments: analysis.segments, duration: analysis.statistics.original_duration }
+        : undefined,
+      editedVideos: editedVideosRef.current ?? undefined,
       history: {
         pastStates: temporalStore.pastStates,
         futureStates: temporalStore.futureStates,
@@ -174,7 +216,7 @@ function App() {
         outputPath: "",
       },
     };
-  }, [projectName, clips, workingVideoTranscript, deletedWordIds, transcriptStore, temporalStore]);
+  }, [projectName, clips, workingVideoTranscript, deletedWordIds, transcriptStore, temporalStore, analysis]);
 
   // Autosave hook
   const { triggerAutosave, markManualSave } = useProjectAutosave({
@@ -227,10 +269,14 @@ function App() {
         console.log('[App] Working directory:', dir);
         // Check if working video exists
         const workingPath = `${dir}/working/${WORKING_VIDEO}`;
-        invoke<number>("get_video_duration", { videoPath: workingPath })
-          .then((duration) => {
+        Promise.all([
+          invoke<number>("get_video_duration", { videoPath: workingPath }),
+          invoke<WorkingMediaSource[]>("get_working_media_sources", { videoPath: workingPath }),
+        ])
+          .then(([duration, sources]) => {
             setWorkingVideoPath(workingPath);
             setWorkingDuration(duration);
+            setWorkingVideos(sources.map((source) => source.path));
             setWorkingVideoSrc(convertFileSrc(workingPath));
             console.log('[App] Found existing working video:', duration, 'seconds');
           })
@@ -278,14 +324,23 @@ function App() {
     output_path: string;
     duration: number;
     file_size: number;
+    sources: WorkingMediaSource[];
   }>("stitch-complete", {
     onEvent: (result) => {
       console.log('[App] Stitch complete:', result);
       setWorkingDuration(result.duration);
       setWorkingVideoPath(result.output_path);
       setIsProcessing(false);
-      // Convert to Tauri URL
-      const srcUrl = convertFileSrc(result.output_path);
+
+      // A transcript and analysis of other videos do not fit the new one
+      const videos = result.sources.map((source) => source.path);
+      setWorkingVideos(videos);
+      if (editedVideosRef.current && !sameVideos(editedVideosRef.current, videos)) {
+        clearEdits();
+      }
+
+      // The file name is always the same, so make sure the old video is not shown
+      const srcUrl = `${convertFileSrc(result.output_path)}?v=${Date.now()}`;
       console.log('[App] Converted video source:', srcUrl);
       setWorkingVideoSrc(srcUrl);
       setCurrentTime(0);
@@ -296,6 +351,7 @@ function App() {
     onEvent: (error) => {
       console.error('[App] Stitch error:', error);
       setIsProcessing(false);
+      toast.error("Could not create the working media", { description: error });
     },
   });
 
@@ -320,7 +376,8 @@ function App() {
       });
 
       // Check if this is the working video transcription
-      if (data.clip_id === "working-video") {
+      if (data.clip_id === WORKING_VIDEO_ID) {
+        editedVideosRef.current = workingVideos;
         // Store working video transcript with proper IDs
         const wordsWithIds: TranscriptionWord[] = data.words.map((word, idx) => ({
           id: `working-video-${idx}`,
@@ -377,9 +434,10 @@ function App() {
     clip_id: string;
     error: string;
   }>("transcription-error", {
-    onEvent: () => {
+    onEvent: (data) => {
       setTranscriptionModalOpen(false);
       setTranscribingClipId(null);
+      toast.error("Transcription failed", { description: data.error });
     },
   });
 
@@ -503,148 +561,61 @@ function App() {
   );
 
   // Duration is just the working video duration
-  const duration = workingDuration;
+  const duration = workingVideoReady ? workingDuration : 0;
 
   // Create segments from deleted transcript words
-  const transcriptCuts = useMemo(() => {
-    const cuts: Segment[] = [];
-    let currentCutStart: number | null = null;
-    let currentCutEnd: number | null = null;
-
-    const sortedDeletedWords = transcriptWords
-      .filter((w) => deletedWordIds.has(w.id))
-      .sort((a, b) => a.startTime - b.startTime);
-
-    for (const word of sortedDeletedWords) {
-      if (currentCutStart === null) {
-        currentCutStart = word.startTime;
-        currentCutEnd = word.endTime;
-      } else if (currentCutEnd !== null && word.startTime <= currentCutEnd + 0.3) {
-        currentCutEnd = Math.max(currentCutEnd, word.endTime);
-      } else {
-        if (currentCutStart !== null && currentCutEnd !== null) {
-          cuts.push({
-            id: `transcript-cut-${currentCutStart}`,
-            type: "transcript_cut",
-            startTime: currentCutStart,
-            endTime: currentCutEnd,
-            isActive: false,
-            content: "Deleted",
-            manuallyEdited: true,
-          });
-        }
-        currentCutStart = word.startTime;
-        currentCutEnd = word.endTime;
-      }
-    }
-
-    if (currentCutStart !== null && currentCutEnd !== null) {
-      cuts.push({
-        id: `transcript-cut-${currentCutStart}`,
-        type: "transcript_cut",
-        startTime: currentCutStart,
-        endTime: currentCutEnd,
-        isActive: false,
-        content: "Deleted",
-        manuallyEdited: true,
-      });
-    }
-
-    return cuts;
-  }, [transcriptWords, deletedWordIds]);
-
-  // Generate inverse (active) segments
-  const activeContentSegments = useMemo(() => {
-    const activeSegs: Segment[] = [];
-    const deletedSegments: Segment[] = [];
-
-    // Add inactive analysis segments
-    for (const seg of analysis.segments) {
-      if (!seg.isActive) {
-        deletedSegments.push(seg);
-      }
-    }
-
-    // Add all transcript cuts
-    deletedSegments.push(...transcriptCuts);
-
-    const sortedDeleted = deletedSegments.sort((a, b) => a.startTime - b.startTime);
-    let currentTime = 0;
-    const videoDuration = duration;
-
-    for (const deleted of sortedDeleted) {
-      if (deleted.startTime > currentTime) {
-        activeSegs.push({
-          id: `active-${currentTime}-${deleted.startTime}`,
-          type: 'content',
-          startTime: currentTime,
-          endTime: deleted.startTime,
-          duration: deleted.startTime - currentTime,
-          isActive: true,
-          content: 'Active',
-          manuallyEdited: false,
-          clipId: activeClipId || '',
-        });
-      }
-      currentTime = Math.max(currentTime, deleted.endTime);
-    }
-
-    if (currentTime < videoDuration) {
-      activeSegs.push({
-        id: `active-${currentTime}-${videoDuration}`,
-        type: 'content',
-        startTime: currentTime,
-        endTime: videoDuration,
-        duration: videoDuration - currentTime,
-        isActive: true,
-        content: 'Active',
-        manuallyEdited: false,
-        clipId: activeClipId || '',
-      });
-    }
-
-    return activeSegs;
-  }, [transcriptCuts, duration, activeClipId, analysis.segments]);
-
-  // Merge all segments
-  const effectiveSegments = useMemo(() => {
-    const all = [...activeContentSegments, ...analysis.segments, ...transcriptCuts];
-    all.sort((a, b) => a.startTime - b.startTime);
-
-    const EPSILON = 0.001; // Small tolerance for floating point precision
-    const merged: Segment[] = [];
-    for (const seg of all) {
-      const last = merged[merged.length - 1];
-      // Use >= to treat adjacent segments as separate (not overlapping)
-      if (!last || seg.startTime >= last.endTime - EPSILON) {
-        merged.push({ ...seg });
-      } else {
-        // Segments overlap - merge them
-        last.endTime = Math.max(last.endTime, seg.endTime);
-        if (!seg.isActive || !last.isActive) {
-          last.isActive = false;
-          last.type = seg.type === "transcript_cut" || last.type === "transcript_cut"
-            ? "transcript_cut"
-            : last.type;
-        }
-      }
-    }
-
-    return merged;
-  }, [activeContentSegments, analysis.segments, transcriptCuts]);
-
-  // Get removed segments for playback
-  const removedSegments = useMemo(
-    () => effectiveSegments.filter((s) => !s.isActive).map((s) => ({ start: s.startTime, end: s.endTime })),
-    [effectiveSegments]
+  const transcriptCuts = useMemo(
+    () => getTranscriptCuts(transcriptWords, deletedWordIds),
+    [transcriptWords, deletedWordIds]
   );
 
-  // Update segments when analysis completes
-  useEffect(() => {
-    if (analysis.segments.length > 0) {
-      setSegments(analysis.segments);
+  // What is cut and what is kept. Playback, timeline and export all use these.
+  const removedSegments = useMemo(
+    () => getRemovedRanges([...analysis.segments, ...transcriptCuts], duration),
+    [analysis.segments, transcriptCuts, duration]
+  );
+  const keptRanges = useMemo(
+    () => getKeptRanges(removedSegments, duration),
+    [removedSegments, duration]
+  );
+
+  // Kept parts with the detected segments and transcript cuts drawn on top
+  const timelineSegments = useMemo(() => {
+    const content: Segment[] = keptRanges.map(({ start, end }) => ({
+      id: `active-${start}-${end}`,
+      type: "content",
+      startTime: start,
+      endTime: end,
+      isActive: true,
+    }));
+    return duration > 0 ? [...content, ...analysis.segments, ...transcriptCuts] : [];
+  }, [keptRanges, analysis.segments, transcriptCuts, duration]);
+
+  const handleAnalyze = useCallback((videoPath: string, clipId: string, settings: DetectionSettings) => {
+    analyzedVideosRef.current = clipPaths;
+    analyzeVideo(videoPath, clipId, settings);
+  }, [analyzeVideo, clipPaths]);
+
+  // Forget the transcript and analysis
+  const clearEdits = useCallback(() => {
+    editedVideosRef.current = null;
+    setWorkingVideoTranscript([]);
+    setWorkingVideoTranscribed(false);
+    setTranscript([], []);
+    resetAnalysis();
+  }, [setTranscript, resetAnalysis]);
+
+  // Load the analysis of a saved project
+  const restoreProjectAnalysis = useCallback((projectData: ProjectFile) => {
+    editedVideosRef.current =
+      projectData.editedVideos ??
+      [...projectData.clips].sort((a, b) => a.order - b.order).map((clip) => clip.filePath);
+    if (projectData.analysis) {
+      restoreAnalysis(projectData.analysis.segments, projectData.analysis.duration);
+    } else {
+      resetAnalysis();
     }
-  }, [analysis.segments]);
+  }, [restoreAnalysis, resetAnalysis]);
 
   // Handle clip selection
   const handleClipSelect = useCallback((clipId: string) => {
@@ -747,17 +718,12 @@ function App() {
 
   // Create working media file from all clips
   const handleCreateWorkingMedia = useCallback(async () => {
-    if (!workingDir || clips.length === 0) {
+    if (!workingDir || clipPaths.length === 0) {
       return;
     }
 
     setIsProcessing(true);
     _setProcessingStage("Preparing clips...");
-
-    // Get ordered clip file paths
-    const clipPaths = clips
-      .sort((a, b) => a.order - b.order)
-      .map((clip) => clip.filePath);
 
     const outputPath = `${workingDir}/working/${WORKING_VIDEO}`;
 
@@ -774,7 +740,7 @@ function App() {
         console.error('[App] Failed to create working media:', err);
         setIsProcessing(false);
       });
-  }, [workingDir, clips]);
+  }, [workingDir, clipPaths]);
 
   // Transcribe the working video
   const handleTranscribeWorkingVideo = useCallback(async () => {
@@ -783,9 +749,8 @@ function App() {
     }
 
     const workingPath = `${workingDir}/working/${WORKING_VIDEO}`;
-    const workingVideoId = "working-video"; // Special ID for the combined video
 
-    setTranscribingClipId(workingVideoId);
+    setTranscribingClipId(WORKING_VIDEO_ID);
     setTranscriptionModalOpen(true);
 
     console.log('[App] Starting transcription for working video:', workingPath);
@@ -793,7 +758,7 @@ function App() {
     try {
       await invoke("transcribe_video_async", {
         videoPath: workingPath,
-        clipId: workingVideoId,
+        clipId: WORKING_VIDEO_ID,
       });
       console.log('[App] Transcription command sent successfully');
     } catch (err) {
@@ -823,11 +788,12 @@ function App() {
       setProjectName(projectData.meta.name);
       setProjectPath(crashRecoveryInfo.autosavePath);
       setClips(projectData.clips);
+      restoreProjectAnalysis(projectData);
 
       if (projectData.transcript) {
         // Restore words to working state
         setWorkingVideoTranscript(projectData.transcript.words);
-        setWorkingVideoTranscribed(true);
+        setWorkingVideoTranscribed(projectData.transcript.words.length > 0);
 
         // Restore transcript store state (words, paragraphs, deletedWordIds)
         // Using restoreState ensures deletedWordIds is properly restored
@@ -860,7 +826,7 @@ function App() {
     } catch (error) {
       console.error('[App] Failed to restore crash recovery:', error);
     }
-  }, [crashRecoveryInfo, transcriptStore]);
+  }, [crashRecoveryInfo, transcriptStore, restoreProjectAnalysis]);
 
   const handleDismissCrashRecovery = useCallback(async () => {
     try {
@@ -873,17 +839,10 @@ function App() {
   }, []);
 
   // Handle transcript seek (original timeline -> effective timeline)
-  const convertToEffectiveTime = useCallback((originalTime: number): number => {
-    let removedOffset = 0;
-    for (const seg of removedSegments) {
-      if (originalTime > seg.end) {
-        removedOffset += seg.end - seg.start;
-      } else if (originalTime > seg.start) {
-        break;
-      }
-    }
-    return originalTime - removedOffset;
-  }, [removedSegments]);
+  const convertToEffectiveTime = useCallback(
+    (originalTime: number): number => toEditedTime(originalTime, removedSegments),
+    [removedSegments]
+  );
 
   // Convert effective time to original time (for scrubber display)
   const convertToOriginalTime = useCallback((effectiveTime: number): number => {
@@ -928,20 +887,6 @@ function App() {
     setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom)));
   }, []);
 
-  // Handle segment toggle
-  const handleSegmentToggle = useCallback((segmentId: string) => {
-    setSegments((prev) =>
-      prev.map((s) =>
-        s.id === segmentId ? { ...s, isActive: !s.isActive, manuallyEdited: true } : s
-      )
-    );
-  }, []);
-
-  // Handle export
-  const handleExport = useCallback(() => {
-    console.log("Export clicked - TODO: implement export from originals");
-  }, []);
-
   // Handle import video button click
   const handleImportVideo = useCallback(async () => {
     try {
@@ -978,12 +923,11 @@ function App() {
     setProjectName(name);
     setProjectPath(null);
     setClips([]);
-    setWorkingVideoTranscript([]);
-    setWorkingVideoTranscribed(false);
-    // Clear transcript store - this resets all state including temporal history
-    setTranscript([], []);
+    setCurrentTime(0);
+    setIsPlaying(false);
+    clearEdits();
     setNewProjectOpen(false);
-  }, [setTranscript]);
+  }, [clearEdits]);
 
   const handleSaveProject = useCallback(async () => {
     try {
@@ -1010,6 +954,10 @@ function App() {
           paragraphs: transcriptStore.paragraphs,
           editMode: transcriptStore.editMode,
         },
+        analysis: analysis.statistics
+          ? { segments: analysis.segments, duration: analysis.statistics.original_duration }
+          : undefined,
+        editedVideos: editedVideosRef.current ?? undefined,
         history: {
           pastStates: temporalStore.pastStates,
           futureStates: temporalStore.futureStates,
@@ -1052,7 +1000,7 @@ function App() {
     } catch (error) {
       console.error("Failed to save project:", error);
     }
-  }, [projectName, projectPath, clips, workingVideoTranscript, transcriptStore, temporalStore, recentProjectsStore, markManualSave]);
+  }, [projectName, projectPath, clips, workingVideoTranscript, transcriptStore, temporalStore, recentProjectsStore, markManualSave, analysis]);
 
   const handleOpenProject = useCallback(async (filePath: string) => {
     try {
@@ -1076,11 +1024,12 @@ function App() {
       setLastProjectPath(result.path).catch(console.error);
 
       setClips(projectData.clips);
+      restoreProjectAnalysis(projectData);
 
       if (projectData.transcript) {
         // Restore words to working state
         setWorkingVideoTranscript(projectData.transcript.words);
-        setWorkingVideoTranscribed(true);
+        setWorkingVideoTranscribed(projectData.transcript.words.length > 0);
 
         // Restore transcript store state (words, paragraphs, deletedWordIds)
         // Using restoreState ensures deletedWordIds is properly restored
@@ -1114,12 +1063,19 @@ function App() {
     } catch (error) {
       console.error("Failed to open project:", error);
     }
-  }, [transcriptStore, recentProjectsStore]);
+  }, [transcriptStore, recentProjectsStore, restoreProjectAnalysis]);
 
   // Auto-load last project on mount (if no crash recovery)
-  // Runs after handleOpenProject is defined
+  // Runs after handleOpenProject is defined, and only once: a new project has no
+  // path either and must not be replaced by the last one
+  const autoLoadDoneRef = useRef(false);
   useEffect(() => {
     const autoLoadLastProject = async () => {
+      if (autoLoadDoneRef.current) {
+        return;
+      }
+      autoLoadDoneRef.current = true;
+
       // Skip if crash recovery is available (let user choose)
       if (crashRecoveryAvailable) {
         return;
@@ -1150,7 +1106,6 @@ function App() {
       <TopBar
         projectName={projectName}
         onProjectNameChange={setProjectName}
-        onExport={handleExport}
         phase="Working Media Architecture"
         leftPanelVisible={leftPanelVisible}
         rightPanelVisible={rightPanelVisible}
@@ -1162,10 +1117,8 @@ function App() {
         onOpenProject={() => handleOpenProject("")}
         recentProjects={recentProjectsStore.recentProjects}
         onOpenRecentProject={handleOpenProject}
-        videoPath={_workingVideoPath ?? ""}
-        transcriptWords={transcriptWords}
-        deletedWordIds={deletedWordIds}
-        videoDuration={workingDuration}
+        videoPath={workingVideoReady ? _workingVideoPath ?? "" : ""}
+        keptRanges={keptRanges}
         videoResolution={activeClip ? `${activeClip.resolutionWidth}x${activeClip.resolutionHeight}` : "1080p"}
       />
 
@@ -1198,7 +1151,7 @@ function App() {
 
         {/* Center - Video Player */}
         <div className="flex-1 flex flex-col bg-black relative min-w-0">
-          {workingVideoSrc ? (
+          {workingVideoReady ? (
             <>
               <VideoPlayer
                 videoSrc={workingVideoSrc}
@@ -1281,16 +1234,16 @@ function App() {
         {/* Right Panel - AI Tools */}
         {rightPanelVisible && (
           <AIToolsPanel
-            clipId={activeClipId}
-            videoPath={activeClip?.filePath || null}
+            clipId={WORKING_VIDEO_ID}
+            videoPath={workingVideoReady ? _workingVideoPath : clipPaths.length === 1 ? clipPaths[0] : null}
             isAnalyzing={analysis.isAnalyzing}
             progress={analysis.progress}
             stage={analysis.stage}
-            segments={effectiveSegments}
+            segments={analysis.segments}
             statistics={analysis.statistics}
             error={analysis.error}
-            onAnalyze={analyzeVideo}
-            onSegmentToggle={handleSegmentToggle}
+            onAnalyze={handleAnalyze}
+            onSegmentToggle={toggleSegment}
             onReset={resetAnalysis}
             isVisible={rightPanelVisible}
           />
@@ -1302,10 +1255,10 @@ function App() {
         duration={duration}
         currentTime={convertToOriginalTime(currentTime)}
         waveform={waveform}
-        segments={effectiveSegments}
+        segments={timelineSegments}
         zoom={zoom}
         onSeek={handleTranscriptSeek}
-        onSegmentToggle={handleSegmentToggle}
+        onSegmentToggle={toggleSegment}
         onZoomChange={handleZoomChange}
         clipBoundaries={[]} // No clip boundaries - single continuous video
         activeClipId={null}

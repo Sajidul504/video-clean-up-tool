@@ -8,6 +8,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { Segment } from "../types/segment";
+import { getRemovedRanges, totalSeconds } from "../utils/edit-ranges";
 
 /**
  * Result of full video analysis
@@ -27,19 +28,48 @@ export interface AnalysisResult {
 }
 
 /**
+ * What to look for, as set in the Detection Settings panel
+ */
+export interface DetectionSettings {
+  fillerWordsEnabled: boolean;
+  fillerSensitivity: number; // 0-100
+  silenceEnabled: boolean;
+  silenceThreshold: number; // dB
+  minSilenceDuration: number; // ms
+}
+
+/**
+ * Summarise what removing the inactive segments does to the video
+ */
+export function calculateStatistics(segments: Segment[], duration: number): AnalysisStatistics {
+  const removed = totalSeconds(getRemovedRanges(segments, duration));
+  return {
+    original_duration: duration,
+    edited_duration: duration - removed,
+    time_saved: removed,
+    removal_percentage: duration > 0 ? (removed / duration) * 100 : 0,
+    filler_count: segments.filter((s) => s.type === "filler_word").length,
+    silence_count: segments.filter((s) => s.type === "silence").length,
+  };
+}
+
+/**
  * Analyze audio for silences and filler words
  *
  * @param videoPath - Path to the video file
  * @param clipId - ID of the clip to analyze
- * @returns Promise that resolves when analysis completes
+ * @param settings - What to look for (defaults when omitted)
+ * @returns Promise that resolves when analysis has started
  */
 export async function analyzeVideoFull(
   videoPath: string,
-  clipId: string
+  clipId: string,
+  settings?: DetectionSettings
 ): Promise<void> {
   await invoke("analyze_video_full", {
     videoPath,
     clipId,
+    settings: settings ?? null,
   });
 }
 

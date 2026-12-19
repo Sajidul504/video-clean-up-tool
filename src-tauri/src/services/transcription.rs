@@ -11,12 +11,26 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufWriter, Write, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter};
 use tracing::{info, error, debug};
 use uuid::Uuid;
-use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+use whisper_rs::{
+    DtwMode, DtwModelPreset, FullParams, SamplingStrategy, WhisperContext,
+    WhisperContextParameters,
+};
+
+use super::audio_processor::{Loudness, SilenceDetectionConfig};
+use super::speech_timing::{place_words, plan_chunks, RoughWord};
+
+/// Whisper's native sample rate
+const WHISPER_SAMPLE_RATE: usize = 16000;
+
+/// Whisper tidies speech up and leaves out "um" and "uh". It imitates the style of
+/// the text it is given, so a prompt full of hesitations makes it write them down.
+const VERBATIM_PROMPT: &str =
+    "Umm, let me think, uh, hmm... Okay, so, um, here's what I'm, uh, thinking.";
 
 /// Whisper model size
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +67,7 @@ impl WhisperModel {
             WhisperModel::Base => "ggml-base.bin",
             WhisperModel::Small => "ggml-small.bin",
             WhisperModel::Medium => "ggml-medium.bin",
-            WhisperModel::Large => "ggml-large.bin",
+            WhisperModel::Large => "ggml-large-v3.bin",
         }
     }
 
@@ -74,6 +88,17 @@ impl WhisperModel {
             "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{}",
             self.file_name()
         )
+    }
+
+    /// Attention heads Whisper uses to time individual words, per model
+    fn timing_preset(&self) -> DtwModelPreset {
+        match self {
+            WhisperModel::Tiny => DtwModelPreset::Tiny,
+            WhisperModel::Base => DtwModelPreset::Base,
+            WhisperModel::Small => DtwModelPreset::Small,
+            WhisperModel::Medium => DtwModelPreset::Medium,
+            WhisperModel::Large => DtwModelPreset::LargeV3,
+        }
     }
 
     /// Get display name
@@ -462,213 +487,178 @@ fn convert_pcm_to_f32(
     Ok(mono_samples)
 }
 
-/// Wrapper for Arc<WhisperContext> to allow safe sharing across threads
-pub struct ContextWrapper {
-    context: Arc<WhisperContext>,
-}
-
-impl ContextWrapper {
-    pub fn new(context: WhisperContext) -> Self {
-        Self {
-            context: Arc::new(context),
-        }
-    }
-
-    pub fn inner(&self) -> &WhisperContext {
-        &self.context
-    }
-
-    pub fn clone(&self) -> Self {
-        Self {
-            context: Arc::clone(&self.context),
-        }
-    }
-}
-
-/// Lazy-loaded, cached Whisper context
-static mut WHISPER_CONTEXT: Option<ContextWrapper> = None;
-static mut LAST_MODEL: Option<WhisperModel> = None;
+/// The model that was used last, kept loaded for the next transcription
+static WHISPER_CONTEXT: Mutex<Option<(WhisperModel, Arc<WhisperContext>)>> = Mutex::new(None);
 
 /// Load or get cached Whisper context
-fn get_whisper_context(model: WhisperModel) -> Result<ContextWrapper, String> {
-    unsafe {
-        // Check if we need to load a different model
-        if let Some(last_model) = LAST_MODEL {
-            if last_model == model && WHISPER_CONTEXT.is_some() {
-                return Ok(WHISPER_CONTEXT.as_ref().unwrap().clone());
-            }
+fn get_whisper_context(model: WhisperModel) -> Result<Arc<WhisperContext>, String> {
+    let mut cached = WHISPER_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((cached_model, context)) = cached.as_ref() {
+        if *cached_model == model {
+            return Ok(Arc::clone(context));
         }
-
-        // Load new model
-        let model_path = get_model_path(model)?;
-
-        if !model_path.exists() {
-            return Err(format!(
-                "Model not found: {}. Please download it first.",
-                model_path.display()
-            ));
-        }
-
-        info!("Loading Whisper model from: {:?}", model_path);
-
-        let params = WhisperContextParameters {
-            use_gpu: false, // CPU-only for compatibility
-            ..Default::default()
-        };
-
-        let context = WhisperContext::new_with_params(
-            &model_path.to_string_lossy(),
-            params,
-        ).map_err(|e| format!("Failed to load Whisper model: {:?}", e))?;
-
-        let wrapper = ContextWrapper::new(context);
-
-        WHISPER_CONTEXT = Some(wrapper.clone());
-        LAST_MODEL = Some(model);
-
-        info!("Whisper model loaded successfully");
-        Ok(wrapper)
     }
+
+    let model_path = get_model_path(model)?;
+    if !model_path.exists() {
+        return Err(format!(
+            "Model not found: {}. Please download it first.",
+            model_path.display()
+        ));
+    }
+
+    info!("Loading Whisper model from: {:?}", model_path);
+
+    let mut params = WhisperContextParameters {
+        use_gpu: false, // CPU-only for compatibility
+        ..Default::default()
+    };
+    params.dtw_parameters.mode = DtwMode::ModelPreset { model_preset: model.timing_preset() };
+
+    let context = WhisperContext::new_with_params(&model_path, params)
+        .map(Arc::new)
+        .map_err(|e| format!("Failed to load Whisper model: {:?}", e))?;
+    *cached = Some((model, Arc::clone(&context)));
+
+    info!("Whisper model loaded successfully");
+    Ok(context)
 }
 
 /// Transcribe audio using Whisper with word-level timestamps
+///
+/// Filler words are kept in the transcript. `on_progress` receives 0-100.
 fn transcribe_with_whisper(
     audio_data: &[f32],
     config: &TranscriptionConfig,
+    on_progress: &dyn Fn(u8),
 ) -> Result<TranscriptionInternalResult, String> {
     let start_time = Instant::now();
 
     info!("Starting transcription with {} samples", audio_data.len());
 
-    // Get Whisper context
-    let context_wrapper = get_whisper_context(config.model)?;
-    let context = context_wrapper.inner();
+    let context = get_whisper_context(config.model)?;
 
-    // Configure parameters for word-level timestamps
-    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-
-    // Set language
-    if let Some(ref lang) = config.language {
-        params.set_language(Some(lang));
-    } else {
-        params.set_language(None); // Auto-detect
-    }
-
-    params.set_translate(false);
-
-    // Optimize threads for short recordings - fewer threads reduces overhead
-    // Whisper's native sample rate
-    const WHISPER_SAMPLE_RATE: usize = 16000;
-    let audio_duration_sec = audio_data.len() as f64 / WHISPER_SAMPLE_RATE as f64;
-
-    let optimized_threads = if audio_duration_sec < 2.0 {
-        // Very short audio (< 2 seconds): use 2 threads to reduce spawn overhead
-        2
-    } else if audio_duration_sec < 30.0 {
-        // Short-medium audio: use half of available cores
-        (num_cpus::get() / 2).max(2) as i32
-    } else {
-        // Longer audio: use all available cores
-        num_cpus::get() as i32
-    };
-
-    params.set_n_threads(if config.threads > 0 {
+    // One thread per physical core. Whisper gets many times slower when it also
+    // uses the second thread of each core.
+    let threads = if config.threads > 0 {
         config.threads
     } else {
-        optimized_threads
-    });
-    params.set_print_special(false);
-    params.set_print_progress(false);
-    params.set_print_realtime(false);
-    params.set_print_timestamps(false);
-    params.set_max_tokens(0); // 0 = unlimited
+        num_cpus::get_physical().clamp(1, 8) as i32
+    };
 
-    // Enable word timestamps (critical for video editor)
-    // Note: whisper-rs uses token-level timestamps internally
-    params.set_token_timestamps(true);
-
-    // Create state and run transcription
     let mut state = context
         .create_state()
         .map_err(|e| format!("Failed to create state: {:?}", e))?;
 
-    state
-        .full(params, audio_data)
-        .map_err(|e| format!("Transcription failed: {:?}", e))?;
+    let loudness = Loudness::measure(
+        audio_data,
+        WHISPER_SAMPLE_RATE as u32,
+        SilenceDetectionConfig::default().amplitude_threshold,
+    );
+    let chunks = plan_chunks(&loudness);
+    let mut rough: Vec<RoughWord> = Vec::new();
 
-    // Extract results
-    let num_segments = state
-        .full_n_segments()
-        .map_err(|e| format!("Failed to get segment count: {:?}", e))?;
+    // Whisper forgets the prompt after its first 30 second window, so every window
+    // is transcribed on its own.
+    for (index, &(chunk_start, chunk_end)) in chunks.iter().enumerate() {
+        let from = (chunk_start * WHISPER_SAMPLE_RATE as f64) as usize;
+        let to = ((chunk_end * WHISPER_SAMPLE_RATE as f64) as usize).min(audio_data.len());
+        let mut audio = audio_data[from.min(to)..to].to_vec();
+        // Whisper rejects or misreads very short input.
+        audio.resize(audio.len().max(WHISPER_SAMPLE_RATE * 3 / 2), 0.0);
 
-    let mut words = Vec::new();
-    let mut full_text = String::new();
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_language(config.language.as_deref());
+        params.set_translate(false);
+        params.set_n_threads(threads);
+        params.set_no_context(true);
+        params.set_initial_prompt(VERBATIM_PROMPT);
+        params.set_print_special(false);
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_timestamps(false);
+        params.set_token_timestamps(true);
 
-    for i in 0..num_segments {
-        // Get segment text
-        let segment_text = state
-            .full_get_segment_text(i)
-            .map_err(|e| format!("Failed to get segment text: {:?}", e))?;
+        state
+            .full(params, &audio)
+            .map_err(|e| format!("Transcription failed: {:?}", e))?;
 
-        let text = segment_text.trim().to_string();
-        if !text.is_empty() {
-            // Get segment timestamps
-            let start_timestamp = state
-                .full_get_segment_t0(i)
-                .map_err(|e| format!("Failed to get segment start: {:?}", e))?; // centiseconds
+        let mut earliest = chunk_start;
+        for segment in state.as_iter() {
+            let segment_text = segment
+                .to_str_lossy()
+                .map_err(|e| format!("Failed to get segment text: {:?}", e))?;
+            // Descriptions of sounds such as "[BLANK_AUDIO]" or "(music)"
+            if segment_text.trim_start().starts_with(['[', '(']) {
+                continue;
+            }
 
-            let end_timestamp = state
-                .full_get_segment_t1(i)
-                .map_err(|e| format!("Failed to get segment end: {:?}", e))?; // centiseconds
+            let first_word = rough.len();
+            let mut probabilities = 0;
+            for i in 0..segment.n_tokens() {
+                let Some(token) = segment.get_token(i) else { continue };
+                if token.token_id() >= context.token_eot() {
+                    continue; // timestamps and other control tokens
+                }
+                let text = token
+                    .to_str_lossy()
+                    .map_err(|e| format!("Failed to get word: {:?}", e))?;
+                let end = (chunk_start + token.token_data().t_dtw.max(0) as f64 / 100.0)
+                    .clamp(earliest, chunk_end);
+                let spoken = text.chars().any(char::is_alphanumeric);
+                let probability = token.token_probability() as f64;
 
-            // Convert to seconds
-            let start_sec = start_timestamp as f64 / 100.0;
-            let end_sec = end_timestamp as f64 / 100.0;
-
-            // Split into words and distribute timestamps
-            let segment_words: Vec<&str> = text.split_whitespace().collect();
-            let word_count = segment_words.len();
-
-            if word_count > 0 {
-                let duration = end_sec - start_sec;
-                let time_per_word = duration / word_count as f64;
-
-                for (idx, word) in segment_words.iter().enumerate() {
-                    let word_start = start_sec + (idx as f64 * time_per_word);
-                    let word_end = word_start + time_per_word;
-
-                    words.push(TranscribedWord {
-                        id: Uuid::new_v4().to_string(),
-                        word: word.to_string(),
-                        start_time: word_start,
-                        end_time: word_end,
-                        confidence: 0.95, // Whisper doesn't provide word-level confidence
+                // A token with a leading space starts a new word. Others continue
+                // the last word: its next syllable or its punctuation.
+                if spoken && (text.starts_with(' ') || rough.len() == first_word) {
+                    if let Some(previous) = rough.last() {
+                        earliest = previous.end.max(chunk_start);
+                    }
+                    rough.push(RoughWord {
+                        text: text.trim().to_string(),
+                        earliest,
+                        end: end.max(earliest),
+                        probability,
                     });
+                    probabilities = 1;
+                } else if rough.len() > first_word {
+                    let word = rough.last_mut().expect("a word was added");
+                    word.text.push_str(text.trim());
+                    if spoken {
+                        word.end = end.max(word.end);
+                        probabilities += 1;
+                        word.probability += (probability - word.probability) / probabilities as f64;
+                    }
                 }
             }
-
-            if !full_text.is_empty() {
-                full_text.push(' ');
-            }
-            full_text.push_str(&text);
         }
+        on_progress(((index + 1) * 100 / chunks.len()) as u8);
     }
 
-    // Get detected language
-    let detected_language = state
-        .full_lang_id_from_state()
-        .ok()
-        .and_then(|id| language_id_to_str(id))
-        .unwrap_or("en".to_string());
+    let words: Vec<TranscribedWord> = place_words(rough, &loudness)
+        .into_iter()
+        .map(|word| TranscribedWord {
+            id: Uuid::new_v4().to_string(),
+            word: word.text,
+            start_time: word.start,
+            end_time: word.end,
+            confidence: word.probability,
+        })
+        .collect();
+    let full_text = words.iter().map(|w| w.word.as_str()).collect::<Vec<_>>().join(" ");
 
-    let processing_time = start_time.elapsed().as_secs_f64();
+    let language = if chunks.is_empty() {
+        "en".to_string()
+    } else {
+        language_id_to_str(state.full_lang_id_from_state()).unwrap_or("en".to_string())
+    };
 
-    debug!("Transcription completed in {:.2}s: {}", processing_time, full_text);
+    debug!("Transcription completed in {:.2}s: {}", start_time.elapsed().as_secs_f64(), full_text);
 
     Ok(TranscriptionInternalResult {
         words,
         full_text,
-        language: detected_language,
+        language,
     })
 }
 
@@ -739,6 +729,15 @@ pub fn transcribe_audio(
     clip_id: &str,
     config: &TranscriptionConfig,
 ) -> Result<TranscriptionResult, String> {
+    transcribe_audio_with_progress(audio_path, clip_id, config, &|_| {})
+}
+
+fn transcribe_audio_with_progress(
+    audio_path: &str,
+    clip_id: &str,
+    config: &TranscriptionConfig,
+    on_progress: &dyn Fn(u8),
+) -> Result<TranscriptionResult, String> {
     let start_time = Instant::now();
 
     // Check if audio file exists
@@ -766,7 +765,7 @@ pub fn transcribe_audio(
     info!("Transcribing {} samples ({} seconds)", samples.len(), samples.len() / 16000);
 
     // Run transcription
-    let internal_result = transcribe_with_whisper(&samples, config)?;
+    let internal_result = transcribe_with_whisper(&samples, config, on_progress)?;
 
     let processing_time = start_time.elapsed().as_secs_f64();
 
@@ -777,6 +776,70 @@ pub fn transcribe_audio(
         language: internal_result.language,
         processing_time,
     })
+}
+
+/// What a finished transcription was made from
+#[derive(Debug, Clone, PartialEq)]
+struct TranscriptionSource {
+    video_path: String,
+    size: u64,
+    modified: Option<SystemTime>,
+    model: WhisperModel,
+}
+
+/// The last transcription. Transcribing and analyzing a video need the same one,
+/// so whichever comes second does not have to wait for it again.
+static LAST_TRANSCRIPTION: Mutex<Option<(TranscriptionSource, TranscriptionResult)>> =
+    Mutex::new(None);
+
+/// Transcribe a video file with the model chosen in Settings (blocking)
+///
+/// Downloads the model first if needed. `on_progress` receives 0-100 and a stage.
+pub fn transcribe_video(
+    video_path: &str,
+    clip_id: &str,
+    app: Option<&AppHandle>,
+    on_progress: &dyn Fn(u8, &str),
+) -> Result<TranscriptionResult, String> {
+    let config = TranscriptionConfig {
+        model: super::model_manager::get_active_model(),
+        ..Default::default()
+    };
+    let metadata = std::fs::metadata(video_path)
+        .map_err(|e| format!("Failed to open video: {}", e))?;
+    let source = TranscriptionSource {
+        video_path: video_path.to_string(),
+        size: metadata.len(),
+        modified: metadata.modified().ok(),
+        model: config.model,
+    };
+
+    // Held until the end: a second request for the same video waits and reuses it.
+    let mut last = LAST_TRANSCRIPTION.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((last_source, result)) = last.as_ref() {
+        if *last_source == source {
+            return Ok(TranscriptionResult { clip_id: clip_id.to_string(), ..result.clone() });
+        }
+    }
+
+    if !is_model_downloaded(config.model) {
+        on_progress(5, "Downloading model");
+        download_model(config.model, app).map_err(|e| format!("Failed to download model: {}", e))?;
+    }
+
+    on_progress(10, "Extracting audio");
+    let wav_path = crate::services::audio_extractor::extract_audio_to_temp(video_path)
+        .map_err(|e| format!("Failed to extract audio: {}", e))?;
+
+    on_progress(20, "Transcribing audio");
+    let result = transcribe_audio_with_progress(&wav_path, clip_id, &config, &|percent| {
+        on_progress(20 + (percent as u32 * 75 / 100) as u8, "Transcribing audio");
+    });
+    let _ = std::fs::remove_file(&wav_path);
+    let result = result?;
+
+    *last = Some((source, result.clone()));
+    Ok(result)
 }
 
 /// Transcribe video file (async version with progress events)
@@ -790,91 +853,26 @@ pub fn transcribe_video_async(
 ) -> Result<(), String> {
     use std::thread;
 
-    let clip_id_clone = clip_id.clone();
-
     thread::spawn(move || {
-        // Emit initial progress
-        let _ = app.emit("transcription-progress", TranscriptionProgress {
-            clip_id: clip_id_clone.clone(),
-            progress: 0,
-            stage: "Initializing".to_string(),
-        });
-
-        // Extract audio
-        let _ = app.emit("transcription-progress", TranscriptionProgress {
-            clip_id: clip_id_clone.clone(),
-            progress: 10,
-            stage: "Extracting audio".to_string(),
-        });
-
-        let wav_path = match crate::services::audio_extractor::extract_audio_to_temp(&video_path) {
-            Ok(path) => path,
-            Err(e) => {
-                let _ = app.emit("transcription-error", TranscriptionError {
-                    clip_id: clip_id_clone.clone(),
-                    error: format!("Failed to extract audio: {}", e),
-                });
-                return;
-            }
+        let emit_progress = |progress: u8, stage: &str| {
+            let _ = app.emit("transcription-progress", TranscriptionProgress {
+                clip_id: clip_id.clone(),
+                progress,
+                stage: stage.to_string(),
+            });
         };
 
-        // Check if model exists, download if needed
-        let config = TranscriptionConfig::default();
-
-        if !is_model_downloaded(config.model) {
-            let _ = app.emit("transcription-progress", TranscriptionProgress {
-                clip_id: clip_id_clone.clone(),
-                progress: 20,
-                stage: "Downloading model".to_string(),
-            });
-
-            match download_model(config.model, Some(&app)) {
-                Ok(_) => {},
-                Err(e) => {
-                    let _ = app.emit("transcription-error", TranscriptionError {
-                        clip_id: clip_id_clone.clone(),
-                        error: format!("Failed to download model: {}", e),
-                    });
-                    return;
-                }
+        emit_progress(0, "Initializing");
+        match transcribe_video(&video_path, &clip_id, Some(&app), &emit_progress) {
+            Ok(result) => {
+                emit_progress(100, "Complete");
+                let _ = app.emit("transcription-complete", result);
+            }
+            Err(error) => {
+                error!("Transcription failed: {}", error);
+                let _ = app.emit("transcription-error", TranscriptionError { clip_id, error });
             }
         }
-
-        // Load model and transcribe
-        let _ = app.emit("transcription-progress", TranscriptionProgress {
-            clip_id: clip_id_clone.clone(),
-            progress: 30,
-            stage: "Loading Whisper model".to_string(),
-        });
-
-        let _ = app.emit("transcription-progress", TranscriptionProgress {
-            clip_id: clip_id_clone.clone(),
-            progress: 50,
-            stage: "Transcribing audio".to_string(),
-        });
-
-        let result = match transcribe_audio(&wav_path, &clip_id_clone, &config) {
-            Ok(r) => r,
-            Err(e) => {
-                let _ = app.emit("transcription-error", TranscriptionError {
-                    clip_id: clip_id_clone.clone(),
-                    error: e,
-                });
-                return;
-            }
-        };
-
-        // Clean up temp file
-        let _ = std::fs::remove_file(&wav_path);
-
-        // Emit completion
-        let _ = app.emit("transcription-progress", TranscriptionProgress {
-            clip_id: clip_id_clone.clone(),
-            progress: 100,
-            stage: "Complete".to_string(),
-        });
-
-        let _ = app.emit("transcription-complete", result);
     });
 
     Ok(())
@@ -890,7 +888,7 @@ mod tests {
         assert_eq!(WhisperModel::Base.file_name(), "ggml-base.bin");
         assert_eq!(WhisperModel::Small.file_name(), "ggml-small.bin");
         assert_eq!(WhisperModel::Medium.file_name(), "ggml-medium.bin");
-        assert_eq!(WhisperModel::Large.file_name(), "ggml-large.bin");
+        assert_eq!(WhisperModel::Large.file_name(), "ggml-large-v3.bin");
     }
 
     #[test]
@@ -911,7 +909,7 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = TranscriptionConfig::default();
-        assert_eq!(config.model, WhisperModel::Small);
+        assert_eq!(config.model, WhisperModel::Tiny);
         assert_eq!(config.language, Some("en".to_string()));
         assert!(config.word_timestamps);
         assert_eq!(config.threads, 0);

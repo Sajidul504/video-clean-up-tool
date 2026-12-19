@@ -133,7 +133,6 @@ export function TranscriptEditor({
   const {
     handleMouseUp,
     selectedRangeWords,
-    clearSelection: clearRangeSelection,
     registerWordIds,
   } = useWordSelection({
     onMultiSelect: (wordIds) => {
