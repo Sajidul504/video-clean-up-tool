@@ -15,3 +15,25 @@ export function isShortcut(e: KeyboardEvent, key: string): boolean {
 
 /** The space bar plays and pauses. Buttons can still be pressed with Enter. */
 export const isPlayShortcut = (e: KeyboardEvent) => isShortcut(e, " ");
+
+/** Elements that move with the arrow keys themselves */
+const OWN_ARROWS =
+  'input, select, textarea, [role="slider"], [role="menu"], [role="menuitem"], [role="listbox"], [role="tablist"], [role="radiogroup"]';
+
+const VIDEO_ARROWS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"] as const;
+export type VideoArrow = (typeof VIDEO_ARROWS)[number];
+
+/**
+ * The arrow keys move through a paused video: left and right a picture at a time, up
+ * and down from cut to cut. Sliders, lists and text fields keep their arrows, except
+ * the seek bar of the player (data-video-arrows). Null when the key is not for that.
+ */
+export function videoArrow(e: KeyboardEvent): VideoArrow | null {
+  const key = VIDEO_ARROWS.find((arrow) => arrow === e.key);
+  if (!key || !isShortcut(e, key.toLowerCase())) return null;
+  const target = e.target;
+  if (target instanceof Element && !target.closest("[data-video-arrows]") && target.closest(OWN_ARROWS)) {
+    return null;
+  }
+  return key;
+}

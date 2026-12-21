@@ -28,7 +28,7 @@ cd src-tauri && cargo clippy        # Rust linter
 
 ### Graphics card support
 
-Whisper runs on the graphics card through Vulkan when the crate is built with the `gpu` feature. `src-tauri/tauri.windows.conf.json` turns it on for `npm run tauri:dev` and `npm run tauri:build` on Windows. Plain `cargo test` builds without it. `services/gpu.rs` chooses the card and falls back to the processor.
+Whisper runs on the graphics card through Vulkan when the crate is built with the `gpu` feature. `src-tauri/tauri.windows.conf.json` turns it on for `npm run tauri:dev` and `npm run tauri:build` on Windows. Plain `cargo test` builds without it. `services/gpu.rs` chooses the card and falls back to the processor. It also asks the driver for a low priority, so the screen and other programs go first while Whisper runs; that needs the patched whisper.cpp in `src-tauri/vendor/` (see its README). Before Large or Medium runs on battery, the app warns and lets the person switch to Small (`src/hooks/useBatteryWarning.ts`).
 
 Building with it needs the [Vulkan SDK](https://vulkan.lunarg.com/) 1.4.335 (`VULKAN_SDK`; 1.4.370 refuses the shaders of whisper.cpp 1.8.3), and on Windows a short build path: its nested CMake project goes over the 260 character limit otherwise. Set `target-dir`, `CMAKE_GENERATOR = 'Ninja'` and `CMAKE_PROGRAM_PATH` in `src-tauri/.cargo/config.toml`.
 
@@ -103,9 +103,12 @@ import { useTauriCommand } from "@hooks";   // src/hooks/
 ## Data Flow
 
 1. User imports video → `import_video` command → validates MP4, extracts metadata
+   - The editor works on a 360p copy (`stitch_videos`, 30 fps). The menu on the player switches what is shown to the original quality (`src/hooks/usePlaybackSource.ts`): one H.264 original plays directly, several get a copy at their own size and frame rate. Exports cut the originals.
+   - Next to the time, the frame rate of playback has a light that turns red when the computer cannot keep up (`src/components/FrameRateMeter.tsx`).
 2. User triggers analysis → `analyze_video_full` spawns thread → emits `analysis-progress` events
 3. ML detection runs (silence + filler words; of a silence only the part over the set length) → emits `analysis-complete` with `TimelineSegment[]`
 4. Timeline draws the ruler and waveform on a canvas (`src/utils/timeline-drawing.ts`), only for the visible part. Pressing it moves the playhead; the video stays paused or goes on playing as it was (`src/hooks/useScrub.ts`)
+   - During playback nothing is drawn again for each new time. The player gives the time to `src/utils/playback-clock.ts`; the playhead, the times and the spoken word follow it from there. App's `currentTime` changes only when the video jumps, pauses or stops, and Pause stops the video before any drawing.
 5. User toggles segments → updates `isActive` flag (non-destructive)
    - Cuts the user adds, moves or resizes on the timeline are `timelineEdits` in the transcript store. There they share undo/redo, and they are saved in the project file. Detected segments keep their original times; `applyAdjustments` puts the new ones on top.
    - `src/utils/filler-groups.ts` groups fillers by kind ("um, uh", "like", ...). A kind can be switched off as a whole, and that choice is kept for later analyses.

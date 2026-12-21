@@ -8,8 +8,12 @@ import { Play, Pause, Volume1, Volume2, VolumeX, Maximize, Loader2, AlertCircle 
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
 import { toEditedTime, toSourceTime } from "@utils/edit-ranges";
-import { isPlayShortcut } from "@utils/play-shortcut";
+import { isPlayShortcut, videoArrow } from "@utils/play-shortcut";
+import { playbackClock } from "@utils/playback-clock";
 import { useVolume } from "../hooks/useVolume";
+import { LiveTime } from "./LiveTime";
+import { FrameRateMeter } from "./FrameRateMeter";
+import type { PlaybackQuality } from "@utils/playback-quality";
 
 /** Seeking can land this much before the requested time */
 const SEEK_TOLERANCE = 0.02;
@@ -20,6 +24,8 @@ const SEEK_TOLERANCE = 0.02;
 const JUMP_AHEAD = 0.03;
 /** Closer to the end than this counts as finished */
 const END_TOLERANCE = 0.1;
+/** Pictures a second of the 360p copy: PROXY_FPS in video_stitcher.rs */
+const PROXY_FRAME_RATE = 30;
 
 interface VideoPlayerProps {
   videoSrc: string;
@@ -28,6 +34,24 @@ interface VideoPlayerProps {
   isPlaying: boolean;
   playbackSpeed: 0.5 | 1.0 | 1.5 | 2.0;
   removedSegments?: Array<{ start: number; end: number }>;
+  /**
+   * Changes with every seek. The app keeps its time while the video plays, so a seek
+   * can be to the time it already has, and the video must still go there.
+   */
+  seekCount?: number;
+  /** Pictures a second of the video, for stepping one at a time with the arrow keys */
+  frameRate?: number;
+  /** What the player shows: the 360p copy or the original quality. No menu without it. */
+  quality?: PlaybackQuality;
+  onQualityChange?: (quality: PlaybackQuality) => void;
+  /** Height of the working copy, for the menu: normally 360 */
+  copyHeight?: number;
+  /** Percent done while the original quality is being prepared */
+  preparingOriginal?: number | null;
+  /**
+   * Where the video stopped: paused, ended or restarted. While it plays, the time goes
+   * to the playback clock instead, so that the app is not drawn again four times a second.
+   */
   onTimeUpdate: (time: number) => void;
   /** Called for every picture during playback with the position in the unedited video */
   onFrame?: (sourceTime: number) => void;
@@ -43,6 +67,12 @@ export function VideoPlayer({
   isPlaying,
   playbackSpeed,
   removedSegments = [],
+  seekCount,
+  frameRate = PROXY_FRAME_RATE,
+  quality,
+  onQualityChange,
+  copyHeight,
+  preparingOriginal = null,
   onTimeUpdate,
   onFrame,
   onPlayPause,
@@ -57,6 +87,12 @@ export function VideoPlayer({
   const onFrameRef = useRef(onFrame);
   // The last time that came from the video itself. Any other time is a seek.
   const reportedTimeRef = useRef(currentTime);
+  const seekCountRef = useRef(seekCount);
+  // A step waits until the app shows it, so that a held arrow key stops where it is let go
+  const stepPendingRef = useRef(false);
+  // Where the picture is, in the unedited video. A new file (another playback quality)
+  // starts here, also when it is switched during playback.
+  const placeRef = useRef(0);
   const scrubberContainerRef = useRef<HTMLDivElement>(null);
 
   const { level: volume, setLevel: setVolume, toggleMute } = useVolume(videoRef, videoSrc);
@@ -86,60 +122,90 @@ export function VideoPlayer({
     return Math.max(0, duration - removedDuration);
   }, [duration, removedSegments]);
 
-  // Format times for display
-  const formattedTime = formatTime(currentTime);
   const formattedDuration = formatTime(effectiveDuration);
 
-  // Toggle play/pause
+  /** Tells the app where the video is now */
+  const report = useCallback((time: number) => {
+    reportedTimeRef.current = time;
+    onTimeUpdateRef.current(time);
+  }, []);
+
+  /** Where the video is, also while it plays: the app only knows where it started */
+  const liveTime = useCallback(() => {
+    const video = videoRef.current;
+    return video ? toEditedTime(video.currentTime, removedSegments) : currentTimeRef.current;
+  }, [removedSegments]);
+
+  // Starts and stops the video at once, not after the app has been drawn again: on a
+  // slow or battery-saving computer that takes a noticeable moment
   const togglePlayPause = useCallback(() => {
-    const shouldPlay = !isPlaying;
+    // Not the isPlaying of the last drawing, which can be a press behind
+    const shouldPlay = !playIntentRef.current;
     playIntentRef.current = shouldPlay;
     const video = videoRef.current;
-    if (shouldPlay && video && (video.ended || currentTime >= effectiveDuration - END_TOLERANCE)) {
+    if (video && !shouldPlay) {
+      video.pause();
+      report(liveTime());
+    } else if (video && (video.ended || currentTime >= effectiveDuration - END_TOLERANCE)) {
       // Finished: play it again from the start
       video.currentTime = 0;
-      onTimeUpdate(0);
+      report(0);
+    }
+    if (shouldPlay && video?.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      video.play().catch(() => {});
     }
     onPlayPause(shouldPlay);
-  }, [isPlaying, currentTime, effectiveDuration, onTimeUpdate, onPlayPause]);
+  }, [currentTime, effectiveDuration, liveTime, report, onPlayPause]);
 
   // Handle seek
   const handleSeek = useCallback((newTime: number) => {
     onSeek(newTime);
   }, [onSeek]);
 
+  /** Shows a time of the working video at once, not after the app has been drawn again */
+  const goTo = useCallback((sourceTime: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = sourceTime;
+    stepPendingRef.current = true;
+    onSeek(toEditedTime(sourceTime, removedSegments));
+  }, [removedSegments, onSeek]);
+
+  /** One picture forward or back, to find a place exactly */
+  const stepFrame = useCallback((direction: 1 | -1) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const frame = Math.floor(video.currentTime * frameRate + 1e-6) + direction;
+    // The middle of the picture, so that rounding cannot show the one next to it
+    let target = Math.min(duration, Math.max(0, (frame + 0.5) / frameRate));
+    // Removed parts are passed over, as in playback
+    const removed = removedSegments.find((seg) => target >= seg.start && target < seg.end);
+    if (removed) {
+      target = direction > 0 ? removed.end : Math.max(0, removed.start - 0.5 / frameRate);
+    }
+    goTo(target);
+  }, [duration, frameRate, removedSegments, goTo]);
+
+  /**
+   * The next or the previous cut. It stops on the last picture before the cut, so that
+   * playing from there shows how the cut looks and sounds.
+   */
+  const jumpToCut = useCallback((direction: 1 | -1) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const now = video.currentTime;
+    const stops = removedSegments.map((seg) => Math.max(0, seg.start - 0.5 / frameRate));
+    const stop = direction > 0
+      ? stops.find((time) => time > now + 0.001)
+      : stops.filter((time) => time < now - 0.001).pop();
+    if (stop !== undefined) goTo(stop);
+  }, [frameRate, removedSegments, goTo]);
+
   // Handle speed change
   const handleSpeedChange = useCallback((speed: number) => {
     onSpeedChange(speed as 0.5 | 1.0 | 1.5 | 2.0);
     (document.activeElement as HTMLElement)?.blur();
   }, [onSpeedChange]);
-
-  // Keyboard shortcuts
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      switch (e.key) {
-        case "ArrowLeft":
-          handleSeek(Math.max(0, currentTime - 5));
-          break;
-        case "ArrowRight":
-          handleSeek(Math.min(effectiveDuration, currentTime + 5));
-          break;
-        case "ArrowUp": {
-          const speeds: Array<0.5 | 1.0 | 1.5 | 2.0> = [0.5, 1.0, 1.5, 2.0];
-          const idx = speeds.indexOf(playbackSpeed);
-          if (idx < speeds.length - 1) handleSpeedChange(speeds[idx + 1]);
-          break;
-        }
-        case "ArrowDown": {
-          const speeds: Array<0.5 | 1.0 | 1.5 | 2.0> = [2.0, 1.5, 1.0, 0.5];
-          const idx = speeds.indexOf(playbackSpeed);
-          if (idx < speeds.length - 1) handleSpeedChange(speeds[idx + 1]);
-          break;
-        }
-      }
-    },
-    [currentTime, effectiveDuration, playbackSpeed, handleSeek, handleSpeedChange]
-  );
 
   // The space bar plays and pauses, wherever the last click was
   useEffect(() => {
@@ -153,6 +219,23 @@ export function VideoPlayer({
     window.addEventListener("keydown", handleSpace);
     return () => window.removeEventListener("keydown", handleSpace);
   }, [videoSrc, togglePlayPause]);
+
+  // The arrow keys move through a paused video, also wherever the last click was. While
+  // it plays they do nothing: only the space bar and the pause button stop it.
+  useEffect(() => {
+    if (!videoSrc) return;
+    const handleArrow = (e: KeyboardEvent) => {
+      const arrow = videoArrow(e);
+      if (!arrow || playIntentRef.current) return;
+      e.preventDefault();
+      if (e.repeat && stepPendingRef.current) return;
+      if (arrow === "ArrowLeft") stepFrame(-1);
+      else if (arrow === "ArrowRight") stepFrame(1);
+      else jumpToCut(arrow === "ArrowUp" ? 1 : -1);
+    };
+    window.addEventListener("keydown", handleArrow);
+    return () => window.removeEventListener("keydown", handleArrow);
+  }, [videoSrc, stepFrame, jumpToCut]);
 
   // Set loading state when video source changes
   useEffect(() => {
@@ -172,6 +255,7 @@ export function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    stepPendingRef.current = false;
 
     // Convert effective time to original time for video seeking
     // (currentTime is effective time with deletions removed, video needs original time)
@@ -179,13 +263,15 @@ export function VideoPlayer({
 
     // Go to a new time, also during playback. Without a seek, only correct the
     // position of a paused video, which changes when something is cut or restored.
-    // A video that is being paused now stays where it is: the last reported time is
-    // up to a quarter of a second old.
-    const isSeek = currentTime !== reportedTimeRef.current;
+    // A video that is being paused now stays where it is: while it played, the app kept
+    // the time at which it started.
+    const isSeek = currentTime !== reportedTimeRef.current || seekCount !== seekCountRef.current;
     reportedTimeRef.current = currentTime;
+    seekCountRef.current = seekCount;
     const distance = Math.abs(video.currentTime - originalTime);
     if (isSeek ? distance > 0.001 : !isPlaying && video.paused && distance > 0.1) {
       video.currentTime = originalTime;
+      placeRef.current = originalTime;
     }
 
     // Sync play state
@@ -204,24 +290,25 @@ export function VideoPlayer({
       video.pause();
     }
 
-    // Update playback speed
+    // Update playback speed. A new file starts at the default speed: that is this one too.
     video.playbackRate = playbackSpeed;
-  }, [currentTime, isPlaying, playbackSpeed, removedSegments]);
+    video.defaultPlaybackRate = playbackSpeed;
+  }, [currentTime, isPlaying, playbackSpeed, removedSegments, seekCount]);
 
-  // Handle time updates from video element
+  // The time where the video stopped. While it plays, the frame loop below tells the
+  // playback clock instead.
   const handleTimeUpdate = useCallback(() => {
-    if (!videoRef.current) return;
+    const video = videoRef.current;
+    // A file that is only starting to load is at 0, which is not where the picture is
+    if (!video?.paused || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    placeRef.current = video.currentTime;
+    const time = liveTime();
+    if (Math.abs(time - currentTimeRef.current) > 0.01) report(time);
+  }, [liveTime, report]);
 
-    const adjustedTime = toEditedTime(videoRef.current.currentTime, removedSegments);
-    if (Math.abs(adjustedTime - currentTimeRef.current) > 0.01) {
-      reportedTimeRef.current = adjustedTime;
-      onTimeUpdateRef.current?.(adjustedTime);
-    }
-  }, [removedSegments]);
-
-  // While playing, skip removed segments and update the scrubber on every frame.
-  // "timeupdate" events come only about 4 times per second, which would let the
-  // start of each removed segment be heard.
+  // While playing, skip removed segments, and move the scrubber and everything that
+  // follows the playback clock on every frame. "timeupdate" events come only about 4
+  // times per second, which would let the start of each removed segment be heard.
   useEffect(() => {
     if (!isPlaying) return;
 
@@ -231,8 +318,12 @@ export function VideoPlayer({
       const video = videoRef.current;
       if (!video) return;
 
+      // A new file is loading (another playback quality): it is at 0 until it is ready
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
       const time = video.currentTime;
+      const editedTime = toEditedTime(time, removedSegments);
       if (!video.seeking && !video.ended) {
+        placeRef.current = time;
         const removed = removedSegments.find(
           (seg) =>
             time >= seg.start - JUMP_AHEAD * video.playbackRate && time < seg.end - SEEK_TOLERANCE
@@ -241,10 +332,11 @@ export function VideoPlayer({
           video.currentTime = removed.end;
         } else {
           onFrameRef.current?.(time);
+          playbackClock.publish({ source: time, edited: editedTime });
         }
       }
 
-      const pct = effectiveDuration > 0 ? (toEditedTime(time, removedSegments) / effectiveDuration) * 100 : 0;
+      const pct = effectiveDuration > 0 ? (editedTime / effectiveDuration) * 100 : 0;
       scrubberContainerRef.current?.style.setProperty("--scrubber-pos", `${pct}%`);
     };
     rafId = requestAnimationFrame(update);
@@ -268,8 +360,8 @@ export function VideoPlayer({
         setVideoDuration(video.duration);
       }
       setIsLoading(false);
-      // Seek to small value to trigger frame rendering for preview
-      video.currentTime = 0.01;
+      // Where the last file was; a small value at the start makes the first picture show
+      video.currentTime = Math.min(Math.max(0.01, placeRef.current), video.duration || Infinity);
       if (playIntentRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         video.play().catch(() => {});
       }
@@ -307,6 +399,7 @@ export function VideoPlayer({
     video.addEventListener("canplay", handleCanPlay);
     video.addEventListener("error", handleError);
     video.addEventListener("timeupdate", handleTimeUpdate);
+    video.addEventListener("pause", handleTimeUpdate);
     video.addEventListener("ended", handleEnded);
     video.addEventListener("loadstart", handleLoadStart);
 
@@ -315,6 +408,7 @@ export function VideoPlayer({
       video.removeEventListener("canplay", handleCanPlay);
       video.removeEventListener("error", handleError);
       video.removeEventListener("timeupdate", handleTimeUpdate);
+      video.removeEventListener("pause", handleTimeUpdate);
       video.removeEventListener("ended", handleEnded);
       video.removeEventListener("loadstart", handleLoadStart);
     };
@@ -342,7 +436,6 @@ export function VideoPlayer({
       className="relative w-full h-full bg-black flex flex-col"
       onMouseEnter={() => setShowControls(true)}
       onMouseLeave={() => setShowControls(false)}
-      onKeyDown={handleKeyDown}
       tabIndex={0}
     >
       {/* Video Element */}
@@ -404,6 +497,8 @@ export function VideoPlayer({
             onChange={(e) => handleSeek(parseFloat(e.target.value))}
             className="absolute inset-0 opacity-0 cursor-pointer z-30"
             aria-label="Seek"
+            // The arrow keys move through the video here too
+            data-video-arrows
           />
           <div className="w-full h-1 bg-white/20 rounded-full overflow-hidden relative">
             <div
@@ -426,8 +521,32 @@ export function VideoPlayer({
 
         {/* Time Display */}
         <div className="text-xs text-white font-mono tabular-nums min-w-[5.5rem] text-center">
-          {formattedTime} / {formattedDuration}
+          <LiveTime time={currentTime} scale="edited" /> / {formattedDuration}
         </div>
+
+        {/* Frame rate, green while playback keeps up and red when it lags */}
+        <FrameRateMeter
+          videoRef={videoRef}
+          playing={isPlaying}
+          frameRate={frameRate}
+          playbackSpeed={playbackSpeed}
+        />
+
+        {/* Playback quality */}
+        {quality && onQualityChange && (
+          <select
+            value={quality}
+            onChange={(e) => onQualityChange(e.target.value as PlaybackQuality)}
+            className="px-2 py-1 bg-black/50 border border-white/20 rounded text-white text-xs cursor-pointer hover:bg-black/70"
+            aria-label="Playback quality"
+            title="What the editor plays. Exports always use the original video."
+          >
+            <option value="360">{copyHeight ?? 360}p</option>
+            <option value="original">
+              {preparingOriginal === null ? "Original" : `Original (preparing ${preparingOriginal}%)`}
+            </option>
+          </select>
+        )}
 
         {/* Speed */}
         <select

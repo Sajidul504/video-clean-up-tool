@@ -41,6 +41,27 @@ pub fn find_card(model_size: usize) -> Option<i32> {
     position.map(|position| position as i32)
 }
 
+/// Asks the graphics driver to give Whisper's work a low priority, so the screen,
+/// videos and other programs go first and the computer stays usable while it runs.
+/// Whisper only gets the time they leave over, which costs it little speed.
+///
+/// Read by the patched whisper.cpp in `vendor/` when it opens the card, so this has
+/// to run before that. A driver without the feature keeps the normal priority.
+pub fn let_other_programs_go_first() {
+    #[cfg(windows)]
+    {
+        // whisper.cpp reads the C runtime's own copy of the environment, which
+        // std::env::set_var does not change on Windows
+        extern "C" {
+            fn _putenv_s(name: *const std::ffi::c_char, value: *const std::ffi::c_char) -> i32;
+        }
+        // SAFETY: both are valid C strings, and nothing else uses the environment yet.
+        unsafe { _putenv_s(c"GGML_VK_QUEUE_PRIORITY".as_ptr(), c"low".as_ptr()) };
+    }
+    #[cfg(not(windows))]
+    std::env::set_var("GGML_VK_QUEUE_PRIORITY", "low");
+}
+
 /// All cards in the order in which Whisper counts them
 #[cfg(feature = "gpu")]
 fn list_cards() -> Vec<Card> {

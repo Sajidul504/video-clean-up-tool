@@ -18,6 +18,7 @@ pub mod filler_detector;
 pub mod gpu;
 pub mod model_manager;
 pub mod original_export;
+pub mod power;
 pub mod project_io;
 pub mod segment_analyzer;
 pub mod settings;

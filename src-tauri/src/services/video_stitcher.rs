@@ -27,6 +27,29 @@ pub const PROXY_WIDTH: u32 = 1280;
 pub const PROXY_HEIGHT: u32 = 720;
 /// Target FPS for proxy video
 pub const PROXY_FPS: f64 = 30.0;
+/// Heights the proxy can have. A smaller one plays more smoothly on slow computers.
+pub const PROXY_HEIGHTS: [u32; 3] = [720, 540, 360];
+/// Height of the proxy unless another is asked for: light enough for any computer
+pub const DEFAULT_PROXY_HEIGHT: u32 = 360;
+/// Quality of the copy that keeps the size of the originals, when it has to be converted
+const ORIGINAL_SIZE_CRF: u8 = 20;
+
+/// The size of the proxy: one of PROXY_HEIGHTS in 16:9, 360p for anything else
+pub fn proxy_size(height: Option<u32>) -> (u32, u32) {
+    let height = height.filter(|h| PROXY_HEIGHTS.contains(h)).unwrap_or(DEFAULT_PROXY_HEIGHT);
+    (height * 16 / 9, height)
+}
+
+/// What each clip becomes before the clips are joined
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Picture {
+    /// Width and height
+    pub size: (u32, u32),
+    /// Frame rate as a fraction
+    pub fps: (u32, u32),
+    /// Quality: lower is better and bigger
+    pub crf: u8,
+}
 
 /// Configuration for video stitching
 #[derive(Debug, Clone)]
@@ -59,14 +82,27 @@ impl Default for StitchConfig {
 }
 
 impl StitchConfig {
-    /// Create config for proxy video (720p @ 30fps)
-    pub fn proxy(output_path: String) -> Self {
+    /// Create config for proxy video (360p unless 540p or 720p is asked for, @ 30fps)
+    pub fn proxy(output_path: String, height: Option<u32>) -> Self {
         Self {
             output_path,
-            target_resolution: Some((PROXY_WIDTH, PROXY_HEIGHT)),
+            target_resolution: Some(proxy_size(height)),
             target_fps: Some(PROXY_FPS),
             codec: "libx264".to_string(),
             crf: 28, // Lower quality for proxy (smaller file)
+            normalize: true,
+        }
+    }
+
+    /// A copy for editing at the size of the originals. One H.264 video is used as it
+    /// is, at its own frame rate; others are converted at the size of the largest.
+    pub fn original(output_path: String) -> Self {
+        Self {
+            output_path,
+            target_resolution: None,
+            target_fps: None,
+            codec: "libx264".to_string(),
+            crf: ORIGINAL_SIZE_CRF,
             normalize: true,
         }
     }
@@ -102,6 +138,7 @@ pub struct StitchResult {
 /// # Arguments
 /// * `input_path` - Path to input video
 /// * `output_path` - Path for normalized output
+/// * `picture` - Size, frame rate and quality of the output
 /// * `on_progress` - Receives the percentage done
 ///
 /// # Returns
@@ -109,8 +146,10 @@ pub struct StitchResult {
 pub fn normalize_video(
     input_path: &str,
     output_path: &str,
+    picture: Picture,
     on_progress: &dyn Fn(u8),
 ) -> Result<(), String> {
+    let Picture { size: (width, height), fps: (fps_num, fps_den), crf } = picture;
     if !Path::new(input_path).exists() {
         return Err(format!("Input video not found: {}", input_path));
     }
@@ -131,18 +170,18 @@ pub fn normalize_video(
     };
     cmd.args(["-map", "0:v:0", "-map", audio]);
 
-    // Video: fit into 720p without changing its shape, set fps to 30
+    // Video: fit into the size without changing its shape, at one frame rate
     cmd.arg("-vf").arg(format!(
         "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
-        w = PROXY_WIDTH,
-        h = PROXY_HEIGHT,
+        w = width,
+        h = height,
     ));
-    cmd.arg("-r").arg(PROXY_FPS.to_string());
+    cmd.arg("-r").arg(format!("{}/{}", fps_num, fps_den));
 
     // Video codec settings
     cmd.arg("-c:v").arg("libx264");
     cmd.arg("-preset").arg("fast");
-    cmd.arg("-crf").arg("28"); // Lower quality for proxy
+    cmd.arg("-crf").arg(crf.to_string());
 
     // Audio: normalize to AAC
     cmd.arg("-c:a").arg("aac");
@@ -181,11 +220,14 @@ pub fn stitch_videos(
 
     // The old list no longer describes the file once it starts being replaced.
     original_export::clear_sources(&config.output_path);
+    let picture = picture(config, video_paths)?;
 
     if video_paths.len() == 1 {
         // Single video - normalize (or copy based on config)
-        if config.normalize {
-            normalize_video(&video_paths[0], &config.output_path, on_progress)?;
+        if config.target_resolution.is_none() && plays_as_is(&video_paths[0]) {
+            remux_video(&video_paths[0], &config.output_path, on_progress)?;
+        } else if config.normalize {
+            normalize_video(&video_paths[0], &config.output_path, picture, on_progress)?;
         } else {
             copy_video(&video_paths[0], &config.output_path)?;
         }
@@ -195,7 +237,7 @@ pub fn stitch_videos(
     // If normalizing, first normalize all clips
     let joining_from = if config.normalize { NORMALIZE_SHARE } else { 0 };
     let paths_to_stitch = if config.normalize {
-        normalize_all_videos(video_paths, &|percent| on_progress(scale(percent, 0, NORMALIZE_SHARE)))?
+        normalize_all_videos(video_paths, picture, &|percent| on_progress(scale(percent, 0, NORMALIZE_SHARE)))?
     } else {
         video_paths.to_vec()
     };
@@ -278,9 +320,11 @@ fn scale(percent: u8, from: u8, to: u8) -> u8 {
 /// Normalize all videos to a temporary directory
 fn normalize_all_videos(
     video_paths: &[String],
+    picture: Picture,
     on_progress: &dyn Fn(u8),
 ) -> Result<Vec<String>, String> {
-    let temp_dir = std::env::temp_dir().join("video_editor_norm");
+    // A folder of its own: two joins at the same time would take each other's clips
+    let temp_dir = std::env::temp_dir().join(format!("video_editor_norm_{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp_dir)
         .map_err(|e| format!("Failed to create temp dir: {}", e))?;
 
@@ -299,7 +343,7 @@ fn normalize_all_videos(
             .ok_or("Invalid temp path")?
             .to_string();
 
-        normalize_video(input_path, &output_str, &|percent| {
+        normalize_video(input_path, &output_str, picture, &|percent| {
             on_progress(scale(percent, share(i), share(i + 1)))
         })?;
         normalized_paths.push(output_str);
@@ -316,9 +360,12 @@ fn cleanup_normalized_videos(normalized_paths: &[String], original_paths: &[Stri
             let _ = std::fs::remove_file(path);
         }
     }
-    // Try to remove temp dir
-    let temp_dir = std::env::temp_dir().join("video_editor_norm");
-    let _ = fs::remove_dir(temp_dir);
+    // Remove the folder of this join, empty by now
+    if let Some(dir) = normalized_paths.first().and_then(|path| Path::new(path).parent()) {
+        if dir.file_name().is_some_and(|name| name.to_string_lossy().starts_with("video_editor_norm_")) {
+            let _ = fs::remove_dir(dir);
+        }
+    }
 }
 
 /// Get result info about the stitched video
@@ -359,6 +406,55 @@ fn copy_video(input_path: &str, output_path: &str) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Whether the editor can play a video as it is: H.264 is what every player knows
+fn plays_as_is(path: &str) -> bool {
+    super::video_processor::get_video_metadata(path).is_ok_and(|metadata| metadata.codec == "h264")
+}
+
+/// The picture of the copy. What the config leaves open comes from the originals:
+/// the size of the largest (in even numbers, as the encoder needs them) and the
+/// highest frame rate, so that no clip loses pictures.
+fn picture(config: &StitchConfig, video_paths: &[String]) -> Result<Picture, String> {
+    let given_fps = config.target_fps.map(|fps| ((fps * 1000.0).round() as u32, 1000));
+    if let (Some(size), Some(fps)) = (config.target_resolution, given_fps) {
+        return Ok(Picture { size, fps, crf: config.crf });
+    }
+    let mut largest = (0.0_f64, 0.0_f64);
+    let mut fastest = (0_u32, 1_u32);
+    for path in video_paths {
+        let info = original_export::probe(path)?;
+        if info.width * info.height > largest.0 * largest.1 {
+            largest = (info.width, info.height);
+        }
+        let (num, den) = info.fps;
+        if den > 0 && num as f64 / den as f64 > fastest.0 as f64 / fastest.1 as f64 {
+            fastest = (num, den);
+        }
+    }
+    let even = |x: f64| ((x / 2.0).round() as u32).max(1) * 2;
+    Ok(Picture {
+        size: config.target_resolution.unwrap_or((even(largest.0), even(largest.1))),
+        fps: given_fps.unwrap_or(if fastest.0 > 0 { fastest } else { (30, 1) }),
+        crf: config.crf,
+    })
+}
+
+/// The picture of the video as it is, at its own size and frame rate. Only the sound
+/// becomes AAC, which every player plays, and the index moves to the start so that the
+/// player can jump at once. This takes about as long as reading the file.
+fn remux_video(input_path: &str, output_path: &str, on_progress: &dyn Fn(u8)) -> Result<(), String> {
+    let duration = get_video_duration(input_path)?;
+    let mut cmd = super::hidden_command("ffmpeg");
+    cmd.args(PROGRESS_ARGS);
+    cmd.arg("-i").arg(input_path);
+    cmd.args(["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k"]);
+    cmd.args(["-movflags", "faststart"]);
+    cmd.arg(output_path).arg("-y");
+    run_with_progress(cmd, duration, output_path, &AtomicBool::new(false), &|percent, _| {
+        on_progress(percent)
+    })
 }
 
 /// Create concat file for FFmpeg concat demuxer
@@ -647,10 +743,56 @@ mod tests {
 
     #[test]
     fn test_proxy_config() {
-        let config = StitchConfig::proxy("/tmp/output.mp4".to_string());
-        assert_eq!(config.target_resolution, Some((PROXY_WIDTH, PROXY_HEIGHT)));
+        let config = StitchConfig::proxy("/tmp/output.mp4".to_string(), None);
+        assert_eq!(config.target_resolution, Some((640, 360)));
         assert_eq!(config.target_fps, Some(PROXY_FPS));
         assert!(config.normalize);
+    }
+
+    #[test]
+    fn proxy_can_be_smaller_for_slow_computers() {
+        assert_eq!(proxy_size(Some(720)), (1280, 720));
+        assert_eq!(proxy_size(Some(540)), (960, 540));
+        // Only the offered sizes
+        assert_eq!(proxy_size(Some(1080)), (640, 360));
+        assert_eq!(proxy_size(None), (640, 360));
+    }
+
+    #[test]
+    fn original_size_keeps_the_video_as_it_is() {
+        if super::super::hidden_command("ffmpeg").arg("-version").output().is_err() {
+            eprintln!("Skipped: FFmpeg is not installed");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("video_clean_up_tool_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let clip = |name: &str, size: &str, rate: u32| {
+            let path = dir.join(name).to_string_lossy().into_owned();
+            let source = format!("testsrc=size={}:rate={}", size, rate);
+            let status = super::super::hidden_command("ffmpeg")
+                .args(["-v", "error", "-f", "lavfi", "-i", &source, "-f", "lavfi", "-i", "sine"])
+                .args(["-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", &path])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            path
+        };
+        let large = clip("large.mp4", "320x240", 25);
+        let small = clip("small.mp4", "160x120", 50);
+        let out = |name: &str| dir.join(name).to_string_lossy().into_owned();
+
+        // One video: its own picture and frame rate
+        stitch_videos(&[large.clone()], &StitchConfig::original(out("one.mp4")), &|_| {}).unwrap();
+        let one = original_export::probe(&out("one.mp4"));
+        // Several: converted at the size of the largest and the highest frame rate
+        stitch_videos(&[small, large], &StitchConfig::original(out("two.mp4")), &|_| {}).unwrap();
+        let two = original_export::probe(&out("two.mp4"));
+        let _ = fs::remove_dir_all(&dir);
+
+        let one = one.unwrap();
+        assert_eq!((one.width, one.height, one.fps), (320.0, 240.0, (25, 1)));
+        let two = two.unwrap();
+        assert_eq!((two.width, two.height, two.fps), (320.0, 240.0, (50, 1)));
     }
 
     #[test]
@@ -693,11 +835,15 @@ mod tests {
             .collect();
 
         let seen = std::cell::RefCell::new(Vec::new());
-        let config = StitchConfig::proxy(dir.join("out.mp4").to_string_lossy().into_owned());
+        let config = StitchConfig::proxy(dir.join("out.mp4").to_string_lossy().into_owned(), Some(360));
         let result = stitch_videos(&clips, &config, &|percent| seen.borrow_mut().push(percent));
+        let info = original_export::probe(&dir.join("out.mp4").to_string_lossy());
         let _ = fs::remove_dir_all(&dir);
 
         assert!((result.unwrap().duration - 4.0).abs() < 0.2);
+        // The smaller size that was asked for
+        let info = info.unwrap();
+        assert_eq!((info.width, info.height), (640.0, 360.0));
         let seen = seen.into_inner();
         assert!(seen.is_sorted(), "{:?}", seen);
         // A quarter of the conversion after the first clip

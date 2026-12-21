@@ -9,8 +9,8 @@
  * Now includes export settings dialog integration.
  */
 
-import { useState, useCallback } from "react";
-import { AudioLines, Settings, Download, PanelLeftClose, PanelRightClose, FileText, FolderOpen, Save, Clock, Pencil, X } from "lucide-react";
+import { useState, useCallback, useEffect } from "react";
+import { AudioLines, Settings, Download, PanelLeftClose, PanelRightClose, FilePlus, FolderOpen, Save, Clock, Pencil, X, Menu } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import {
@@ -22,6 +22,10 @@ import {
   DropdownMenuSubContent,
 } from "./ui/dropdown-menu";
 import { Tooltip } from "./ui/tooltip";
+
+const IS_MAC = /mac|iphone|ipad|ipod/i.test(navigator.platform);
+/** "Ctrl+S" on Windows, "⌘S" on a Mac */
+const shortcut = (key: string) => (IS_MAC ? `⌘${key}` : `Ctrl+${key}`);
 import { ExportSettingsDialog } from "./ExportSettingsDialog";
 import { ExportProgressModal } from "./ExportProgressModal";
 import { useExport } from "../hooks/useExport";
@@ -104,6 +108,24 @@ export function TopBar({
     }
     onExport?.();
   }, [isExporting, cancelExport, onExport]);
+
+  // Ctrl+N, Ctrl+O, Ctrl+S and Ctrl+E (⌘ on a Mac)
+  useEffect(() => {
+    const handleShortcut = (e: KeyboardEvent) => {
+      if (!(IS_MAC ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return;
+      const action = {
+        n: onNewProject,
+        o: onOpenProject,
+        s: onSaveProject,
+        e: videoPath && !isExporting ? () => setShowExportDialog(true) : undefined,
+      }[e.key.toLowerCase()];
+      if (!action) return;
+      e.preventDefault();
+      action();
+    };
+    window.addEventListener("keydown", handleShortcut);
+    return () => window.removeEventListener("keydown", handleShortcut);
+  }, [onNewProject, onOpenProject, onSaveProject, videoPath, isExporting]);
 
   // Handle starting export from dialog
   const handleStartExport = useCallback(async (settings: ExportSettings) => {
@@ -203,7 +225,7 @@ export function TopBar({
         <div className="h-6 w-px bg-border mx-1" />
 
         {/* Export Button */}
-        <Tooltip content={isExporting ? "Cancel export" : "Export video (Cmd+E)"}>
+        <Tooltip content={isExporting ? "Cancel export" : `Export video (${shortcut("E")})`}>
           <Button
             onClick={handleExportClick}
             disabled={!videoPath && !isExporting}
@@ -225,65 +247,56 @@ export function TopBar({
           </Button>
         </Tooltip>
 
-        {/* File Menu Dropdown */}
+        {/* Menu */}
         <DropdownMenu
           trigger={
-            <Tooltip content="File Menu">
-              <Button variant="ghost" size="icon">
-                <Settings className="w-4 h-4" />
+            <Tooltip content="Menu">
+              <Button variant="ghost" size="icon" aria-label="Menu">
+                <Menu className="w-4 h-4" />
               </Button>
             </Tooltip>
           }
         >
-          {/* File Actions */}
-          <DropdownMenuItem onClick={onNewProject}>
-            <FileText className="w-4 h-4 mr-2" />
-            <span>New Project</span>
-            <span className="ml-auto text-xs opacity-60">⌘N</span>
+          <DropdownMenuItem onClick={onNewProject} shortcut={shortcut("N")}>
+            <FilePlus />
+            New project
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={onOpenProject}>
-            <FolderOpen className="w-4 h-4 mr-2" />
-            <span>Open Project...</span>
-            <span className="ml-auto text-xs opacity-60">⌘O</span>
+          <DropdownMenuItem onClick={onOpenProject} shortcut={shortcut("O")}>
+            <FolderOpen />
+            Open project…
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={onSaveProject}>
-            <Save className="w-4 h-4 mr-2" />
-            <span>Save Project...</span>
-            <span className="ml-auto text-xs opacity-60">⌘S</span>
+          {recentProjects && recentProjects.length > 0 && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Clock />
+                Open recent
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {recentProjects.slice(0, 10).map((project) => (
+                  <DropdownMenuItem
+                    key={project.path}
+                    onClick={() => onOpenRecentProject?.(project.path)}
+                    title={project.path}
+                  >
+                    <span className="truncate">{project.name}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          <DropdownMenuItem onClick={onSaveProject} shortcut={shortcut("S")}>
+            <Save />
+            Save project…
           </DropdownMenuItem>
 
-          {/* Recent Projects Submenu */}
-          {recentProjects && recentProjects.length > 0 && (
+          {onOpenSettings && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Clock className="w-4 h-4 mr-2" />
-                  <span>Recent Projects</span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {recentProjects.slice(0, 10).map((project) => (
-                    <DropdownMenuItem
-                      key={project.path}
-                      onClick={() => onOpenRecentProject?.(project.path)}
-                      className="max-w-[200px] truncate"
-                    >
-                      {project.name}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
+              <DropdownMenuItem onClick={onOpenSettings}>
+                <Settings />
+                Settings
+              </DropdownMenuItem>
             </>
-          )}
-
-          <DropdownMenuSeparator />
-
-          {/* Settings */}
-          {onOpenSettings && (
-            <DropdownMenuItem onClick={onOpenSettings}>
-              <Settings className="w-4 h-4 mr-2" />
-              <span>Settings</span>
-            </DropdownMenuItem>
           )}
         </DropdownMenu>
       </div>

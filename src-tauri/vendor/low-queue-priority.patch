@@ -1,0 +1,73 @@
+--- a/whisper.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/whisper.cpp/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4509,6 +4509,8 @@
+         device->integer_dot_product = false;
+         device->shader_64b_indexing = false;
+         bool bfloat16_support = false;
++        bool global_priority_khr = false;
++        bool global_priority_ext = false;
+ 
+         for (const auto& properties : ext_props) {
+             if (strcmp("VK_KHR_maintenance4", properties.extensionName) == 0) {
+@@ -4548,6 +4550,10 @@
+                        !getenv("GGML_VK_DISABLE_BFLOAT16")) {
+                 bfloat16_support = true;
+ #endif
++            } else if (strcmp("VK_KHR_global_priority", properties.extensionName) == 0) {
++                global_priority_khr = true;
++            } else if (strcmp("VK_EXT_global_priority", properties.extensionName) == 0) {
++                global_priority_ext = true;
+             } else if (strcmp("VK_KHR_pipeline_executable_properties", properties.extensionName) == 0) {
+                 pipeline_executable_properties_support = true;
+             } else if (strcmp("VK_EXT_memory_priority", properties.extensionName) == 0 &&
+@@ -4734,8 +4740,27 @@
+         } else {
+             device_queue_create_infos.push_back({vk::DeviceQueueCreateFlags(), compute_queue_family_index, 1, priorities});
+         }
++        // GGML_VK_QUEUE_PRIORITY=low asks the driver to let the rest of the system go first:
++        // the screen, videos and other programs. The work only gets the time they leave over.
++        VkDeviceQueueGlobalPriorityCreateInfoKHR queue_global_priority = {};
++        queue_global_priority.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR;
++        queue_global_priority.globalPriority = VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR;
++        const char * queue_priority = getenv("GGML_VK_QUEUE_PRIORITY");
++        const bool low_queue_priority = queue_priority != nullptr && strcmp(queue_priority, "low") == 0 &&
++                                        (global_priority_khr || global_priority_ext);
++        const char * global_priority_name = global_priority_khr ? "VK_KHR_global_priority" : "VK_EXT_global_priority";
++        if (low_queue_priority) {
++            for (auto & info : device_queue_create_infos) {
++                info.pNext = &queue_global_priority;
++            }
++        }
++        GGML_LOG_INFO("ggml_vulkan: low queue priority: %s\n", low_queue_priority ? "yes" : "no");
++
+         vk::DeviceCreateInfo device_create_info;
+         std::vector<const char *> device_extensions;
++        if (low_queue_priority) {
++            device_extensions.push_back(global_priority_name);
++        }
+         vk::PhysicalDeviceFeatures device_features = device->physical_device.getFeatures();
+ 
+         VkPhysicalDeviceFeatures2 device_features2;
+@@ -5114,7 +5139,21 @@
+             device_extensions
+         };
+         device_create_info.setPNext(&device_features2);
+-        device->device = device->physical_device.createDevice(device_create_info);
++        try {
++            device->device = device->physical_device.createDevice(device_create_info);
++        } catch (const vk::SystemError & e) {
++            if (!low_queue_priority) {
++                throw;
++            }
++            GGML_LOG_INFO("ggml_vulkan: low queue priority refused (%s), using the normal one\n", e.what());
++            for (auto & info : device_queue_create_infos) {
++                info.pNext = nullptr;
++            }
++            device_extensions.erase(std::find(device_extensions.begin(), device_extensions.end(), global_priority_name));
++            device_create_info.setPEnabledExtensionNames(device_extensions);
++            device_create_info.setQueueCreateInfos(device_queue_create_infos);
++            device->device = device->physical_device.createDevice(device_create_info);
++        }
+ 
+         // Queues
+         ggml_vk_create_queue(device, device->compute_queue, compute_queue_family_index, 0, { vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eTransfer }, false);

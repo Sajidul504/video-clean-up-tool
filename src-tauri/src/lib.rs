@@ -24,6 +24,7 @@ pub mod services;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    services::gpu::let_other_programs_go_first();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -48,6 +49,7 @@ pub fn run() {
             commands::get_available_models,
             commands::get_active_model,
             commands::set_active_model,
+            commands::get_power_source,
             commands::is_model_downloaded,
             commands::delete_model,
             commands::download_model,

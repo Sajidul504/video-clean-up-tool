@@ -5,6 +5,7 @@
  * for transcript editing with visual feedback.
  */
 
+import { memo } from "react";
 import type { TranscriptionWord } from "../types/transcript";
 import { cn } from "@/lib/utils";
 
@@ -15,8 +16,6 @@ export interface WordSpanProps {
   isDeleted: boolean;
   /** Whether this word is currently selected */
   isSelected: boolean;
-  /** Whether this word is currently playing (during video playback) */
-  isPlaying?: boolean;
   /** Click handler - toggles selection (optionally receives event for Shift detection) */
   onClick: (word: TranscriptionWord, event?: React.MouseEvent) => void;
   /** Double-click handler - toggles deletion */
@@ -31,14 +30,15 @@ export interface WordSpanProps {
  * Renders individual words with conditional styling based on state:
  * - Deleted: strikethrough, gray, reduced opacity
  * - Selected: background highlight
- * - Playing: distinctive highlight during video playback
+ * - Playing: distinctive highlight during video playback. The transcript marks the
+ *   spoken word with data-playing itself, so that no word draws again for it.
  * - Normal: hover effect
  */
-export function WordSpan({
+// Drawn again only when the word itself, or whether it is deleted or selected, changes
+export const WordSpan = memo(function WordSpan({
   word,
   isDeleted,
   isSelected,
-  isPlaying = false,
   onClick,
   onDoubleClick,
   onSeek,
@@ -68,12 +68,13 @@ export function WordSpan({
         "inline transition-colors cursor-pointer rounded px-0.5 break-words",
         // Deleted state
         isDeleted && "line-through text-muted-foreground opacity-50",
-        // Playing state (highest priority visual feedback)
-        !isDeleted && isPlaying && "bg-primary text-primary-foreground font-medium",
-        // Selected state (only if not deleted and not playing)
-        !isDeleted && !isPlaying && isSelected && "bg-primary/20",
+        // Playing state (highest priority visual feedback). Not bold: a wider word would
+        // make the whole transcript wrap again each time the next word is spoken.
+        !isDeleted && "data-playing:bg-primary data-playing:text-primary-foreground",
+        // Selected state (only if not deleted; playing goes before it)
+        !isDeleted && isSelected && "bg-primary/20",
         // Hover state (only if not deleted, not playing, not selected)
-        !isDeleted && !isPlaying && !isSelected && "hover:bg-muted"
+        !isDeleted && !isSelected && "hover:not-data-playing:bg-muted"
       )}
       title={`${word.word} (${word.startTime.toFixed(2)}s - ${word.endTime.toFixed(2)}s)${
         word.confidence ? ` - ${Math.round(word.confidence * 100)}% confidence` : ""
@@ -84,4 +85,4 @@ export function WordSpan({
       {!/[.!?;:,]$/.test(word.word) && " "}
     </span>
   );
-}
+});

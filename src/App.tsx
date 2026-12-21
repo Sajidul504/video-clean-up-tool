@@ -26,11 +26,13 @@ import { SettingsDialog } from "./components/SettingsDialog";
 import { TranscriptionProgressModal } from "./components/TranscriptionProgressModal";
 import { CrashRecoveryDialog } from "./components/CrashRecoveryDialog";
 import { NewProjectDialog } from "./components/NewProjectDialog";
+import { BatteryWarningDialog } from "./components/BatteryWarningDialog";
 import { Toaster } from "./components/ui/toaster";
 import { getVideoMetadata, extractFrame, base64ToDataUrl, generateWaveformAsync } from "./services";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useScrub } from "./hooks/useScrub";
+import { useBatteryWarning } from "./hooks/useBatteryWarning";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useProjectAutosave } from "./hooks/useProjectAutosave";
 import { useTranscriptStore } from "./store/transcriptStore";
@@ -56,6 +58,7 @@ import type { WaveformData } from "./types/video-metadata";
 import type { ProjectFile } from "./types/project-file";
 import { calculateStatistics, type DetectionSettings } from "./services/analysis-service";
 import { DEFAULT_EXPORT_OPTIONS } from "./types/export-settings";
+import { usePlaybackSource, type WorkingCopy } from "./hooks/usePlaybackSource";
 
 // Default zoom level (pixels per second)
 const DEFAULT_ZOOM = 50;
@@ -356,6 +359,16 @@ function App() {
     });
   }, [_workingVideoPath, workingVideoSrc]);
 
+  // What the player shows: the 360p working copy, or the original quality
+  const workingCopy = useMemo<WorkingCopy | null>(
+    () =>
+      workingVideoReady && _workingVideoPath && workingVideoSrc
+        ? { path: _workingVideoPath, src: workingVideoSrc, videos: workingVideos }
+        : null,
+    [workingVideoReady, _workingVideoPath, workingVideoSrc, workingVideos]
+  );
+  const playback = usePlaybackSource(workingDir, workingCopy);
+
   // Listen for video stitch progress
   useTauriEvent<{
     output_path: string;
@@ -364,6 +377,8 @@ function App() {
     sources: WorkingMediaSource[];
   }>("stitch-complete", {
     onEvent: (result) => {
+      // The copy at the original size, for the player only
+      if (!result.output_path.endsWith(WORKING_VIDEO)) return;
       console.log('[App] Stitch complete:', result);
       setWorkingDuration(result.duration);
       setWorkingVideoPath(result.output_path);
@@ -380,21 +395,29 @@ function App() {
       const srcUrl = `${convertFileSrc(result.output_path)}?v=${Date.now()}`;
       console.log('[App] Converted video source:', srcUrl);
       setWorkingVideoSrc(srcUrl);
+      // A seek, also when the app is at 0 already: the player starts the new video there
       setCurrentTime(0);
+      setSeekCount((count) => count + 1);
     },
   });
 
   useTauriEvent<string>("stitch-error", {
     onEvent: (error) => {
       console.error('[App] Stitch error:', error);
-      setIsProcessing(false);
-      toast.error("Could not create the working media", { description: error });
+      if (isProcessing) {
+        setIsProcessing(false);
+        toast.error("Could not create the working media", { description: error });
+      } else {
+        toast.error("Could not prepare the original quality. The 360p copy plays instead.", {
+          description: error,
+        });
+      }
     },
   });
 
   useTauriEvent<{ stage: string; progress: number }>("stitch-progress", {
     onEvent: (progress) => {
-      console.log('[App] Stitch progress:', progress);
+      if (!isProcessing) return; // The copy at the original size shows its own progress
       _setProcessingProgress(progress.progress);
       _setProcessingStage(progress.stage);
     },
@@ -666,7 +689,7 @@ function App() {
     [allCuts, duration]
   );
   // When the cuts change, a paused video stays at the same picture. While it plays,
-  // the player reports its new time by itself.
+  // the player reports its new time once it stops.
   const [timedSegments, setTimedSegments] = useState(removedSegments);
   if (timedSegments !== removedSegments) {
     setTimedSegments(removedSegments);
@@ -684,10 +707,15 @@ function App() {
     [allCuts, duration]
   );
 
-  const handleAnalyze = useCallback((videoPath: string, clipId: string, settings: DetectionSettings) => {
+  const batteryWarning = useBatteryWarning();
+  const { confirmPower } = batteryWarning;
+
+  const handleAnalyze = useCallback(async (videoPath: string, clipId: string, settings: DetectionSettings) => {
+    // Only filler words need the speech model
+    if (settings.fillerWordsEnabled && !(await confirmPower())) return;
     analyzedVideosRef.current = clipPaths;
     analyzeVideo(videoPath, clipId, settings);
-  }, [analyzeVideo, clipPaths]);
+  }, [analyzeVideo, clipPaths, confirmPower]);
 
   // Forget the transcript and analysis
   const clearEdits = useCallback(() => {
@@ -825,12 +853,14 @@ function App() {
 
     console.log('[App] Creating working media from clips:', clipPaths);
 
-    // Call stitch_videos command (proxy mode: 720p @ 30fps)
+    // Call stitch_videos command: the light 360p copy that the editor works on.
+    // The original quality, when chosen on the player, comes from usePlaybackSource.
     // Note: app parameter is automatically injected by Tauri
     invoke("stitch_videos", {
       videoPaths: clipPaths,
       outputPath,
-      targetResolution: null, // Use proxy default (720p)
+      targetResolution: null, // A copy for editing, not an export
+      playbackSize: "360",
     })
       .catch((err) => {
         console.error('[App] Failed to create working media:', err);
@@ -843,6 +873,7 @@ function App() {
     if (!workingDir || !workingDuration) {
       return;
     }
+    if (!(await confirmPower())) return;
 
     const workingPath = `${workingDir}/working/${WORKING_VIDEO}`;
 
@@ -862,7 +893,7 @@ function App() {
       setTranscriptionModalOpen(false);
       setTranscribingClipId(null);
     }
-  }, [workingDir, workingDuration]);
+  }, [workingDir, workingDuration, confirmPower]);
 
   // Crash recovery handlers
   const handleRestoreCrashRecovery = useCallback(async () => {
@@ -946,9 +977,12 @@ function App() {
     [removedSegments]
   );
 
-  // Handle seek
+  // While the video plays, currentTime stays where it started, so a seek can be to the
+  // time it already has. The count tells the player to go there all the same.
+  const [seekCount, setSeekCount] = useState(0);
   const handleSeek = useCallback((time: number) => {
     setCurrentTime(time);
+    setSeekCount((count) => count + 1);
   }, []);
 
   // Handle transcript seek
@@ -980,7 +1014,8 @@ function App() {
     setPlaybackSpeed(speed);
   }, []);
 
-  // Handle time update from video player
+  // Where the video stopped. During playback the playhead, the times and the transcript
+  // follow the playback clock instead, without drawing the app again.
   const handleTimeUpdate = useCallback((time: number) => {
     setCurrentTime(time);
   }, []);
@@ -1252,12 +1287,18 @@ function App() {
           {workingVideoReady ? (
             <>
               <VideoPlayer
-                videoSrc={workingVideoSrc}
+                videoSrc={playback.src ?? workingVideoSrc}
                 duration={duration}
                 currentTime={currentTime}
                 isPlaying={isPlaying}
                 playbackSpeed={playbackSpeed}
                 removedSegments={removedSegments}
+                seekCount={seekCount}
+                frameRate={playback.frameRate}
+                quality={playback.quality}
+                onQualityChange={playback.changeQuality}
+                copyHeight={playback.copyHeight}
+                preparingOriginal={playback.preparing}
                 onTimeUpdate={handleTimeUpdate}
                 onFrame={handleFrame}
                 onPlayPause={handlePlayPause}
@@ -1391,6 +1432,8 @@ function App() {
           onDismiss={handleDismissCrashRecovery}
         />
       )}
+
+      <BatteryWarningDialog warning={batteryWarning.warning} onAnswer={batteryWarning.answer} />
 
       {/* New Project Dialog */}
       <NewProjectDialog

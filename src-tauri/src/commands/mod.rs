@@ -70,14 +70,20 @@ pub fn stitch_videos(
     video_paths: Vec<String>,
     output_path: String,
     target_resolution: Option<(u32, u32)>,
+    // Size of the copy for editing: "original", or a height ("360", "540", "720").
+    // Smaller plays more smoothly; 360p when nothing is asked for.
+    playback_size: Option<String>,
     app: AppHandle,
 ) -> Result<(), String> {
     let config = if target_resolution.is_some() {
         // Export mode
         video_stitcher::StitchConfig::export(output_path, target_resolution)
+    } else if playback_size.as_deref() == Some("original") {
+        video_stitcher::StitchConfig::original(output_path)
     } else {
-        // Proxy mode (720p for playback)
-        video_stitcher::StitchConfig::proxy(output_path)
+        // Proxy mode
+        let height = playback_size.and_then(|size| size.parse().ok());
+        video_stitcher::StitchConfig::proxy(output_path, height)
     };
 
     video_stitcher::stitch_videos_async(video_paths, config, app);
@@ -305,6 +311,12 @@ pub fn get_active_model() -> String {
 #[tauri::command]
 pub fn set_active_model(model_name: String) -> Result<(), String> {
     model_manager::set_active_model(&model_name)
+}
+
+/// "battery", "mains" or "unknown"
+#[tauri::command]
+pub fn get_power_source() -> String {
+    crate::services::power::power_source().name().to_string()
 }
 
 /// Check if a model is downloaded

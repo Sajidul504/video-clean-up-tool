@@ -33,6 +33,12 @@ import { Tooltip } from "./ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
 import { fillerGroup } from "../utils/filler-groups";
+import {
+  DEFAULT_SILENCE_SECONDS,
+  SILENCE_STEPS,
+  formatSeconds,
+  silenceStep,
+} from "../utils/silence-steps";
 import type { ExportOptions } from "../types/export-settings";
 import type { Segment } from "../types/segment";
 import type { AnalysisStatistics, DetectionSettings } from "../services/analysis-service";
@@ -93,7 +99,7 @@ export function AIToolsPanel({
     fillerSensitivity: 60,
     silenceEnabled: true,
     silenceThreshold: -55,
-    minSilenceDuration: 500,
+    minSilenceDuration: DEFAULT_SILENCE_SECONDS * 1000,
   });
   const [showSettings, setShowSettings] = useState(false);
 
@@ -271,17 +277,24 @@ export function AIToolsPanel({
                       <div className="space-y-1">
                         <div className="flex justify-between text-xs opacity-70">
                           <span>Silence to keep</span>
-                          <span>{settings.minSilenceDuration}ms</span>
+                          <span>{formatSeconds(settings.minSilenceDuration / 1000)}</span>
                         </div>
                         <Slider
-                          value={settings.minSilenceDuration}
-                          onChange={(value) =>
-                            setSettings((s) => ({ ...s, minSilenceDuration: value as number }))
+                          value={silenceStep(settings.minSilenceDuration)}
+                          onChange={(step) =>
+                            setSettings((s) => ({ ...s, minSilenceDuration: SILENCE_STEPS[step] * 1000 }))
                           }
-                          min={100}
-                          max={2000}
-                          step={100}
+                          min={0}
+                          max={SILENCE_STEPS.length - 1}
+                          step={1}
+                          aria-label="Silence to keep"
+                          aria-valuetext={formatSeconds(settings.minSilenceDuration / 1000)}
                         />
+                        <div className="relative h-3 text-[10px] opacity-50 tabular-nums">
+                          <span className="absolute left-0">{formatSeconds(SILENCE_STEPS[0])}</span>
+                          <span className="absolute left-1/2 -translate-x-1/2">1 s</span>
+                          <span className="absolute right-0">{formatSeconds(SILENCE_STEPS[SILENCE_STEPS.length - 1])}</span>
+                        </div>
                         <p className="text-xs opacity-70">
                           Longer silences are shortened to this length.
                         </p>

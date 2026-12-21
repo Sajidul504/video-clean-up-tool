@@ -12,10 +12,12 @@ import { confirm } from "@tauri-apps/plugin-dialog";
 import { X, Download, Trash2, Check, AlertCircle, Loader2, Sun, Moon, Monitor } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
+import { Switch } from "./ui/switch";
 import { ScrollArea } from "./ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { useTauriEvent } from "@hooks/useTauriEvent";
 import { useTheme } from "@hooks/useTheme";
+import { BATTERY_WARNING_OFF_KEY } from "@hooks/useBatteryWarning";
 import type { ModelInfo, ModelDownloadProgress } from "../types/transcript";
 
 interface SettingsDialogProps {
@@ -59,9 +61,17 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  const [batteryWarningOn, setBatteryWarningOn] = useState(true);
+  const changeBatteryWarning = useCallback((on: boolean) => {
+    if (on) localStorage.removeItem(BATTERY_WARNING_OFF_KEY);
+    else localStorage.setItem(BATTERY_WARNING_OFF_KEY, "1");
+    setBatteryWarningOn(on);
+  }, []);
+
   // Load models on mount
   useEffect(() => {
     if (isOpen) {
+      setBatteryWarningOn(localStorage.getItem(BATTERY_WARNING_OFF_KEY) !== "1");
       loadModels();
     }
   }, [isOpen]);
@@ -393,6 +403,21 @@ export function SettingsDialog({ isOpen, onClose }: SettingsDialogProps) {
                 })}
               </div>
             )}
+
+            {/* Battery warning */}
+            <div className="flex items-center justify-between gap-3 p-3 border border-border rounded-lg">
+              <div className="space-y-0.5">
+                <p className="text-sm text-foreground">Warn on battery</p>
+                <p className="text-xs text-muted-foreground">
+                  Ask before the Large or Medium model runs without the charger
+                </p>
+              </div>
+              <Switch
+                checked={batteryWarningOn}
+                onCheckedChange={changeBatteryWarning}
+                aria-label="Warn on battery"
+              />
+            </div>
 
             {/* Info section */}
             <div className="text-xs text-muted-foreground space-y-1">

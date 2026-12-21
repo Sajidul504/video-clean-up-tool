@@ -23,6 +23,7 @@ import { Badge } from "./ui/badge";
 import { Tooltip } from "./ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
+import { LiveTime } from "./LiveTime";
 import { getRemovedRanges, splitByType, type TimeRange } from "@utils/edit-ranges";
 import { isShortcut } from "@utils/play-shortcut";
 import { REMOVAL_STYLES, REMOVAL_TYPES, removalType } from "@utils/segment-colors";
@@ -650,7 +651,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
           )}
         </div>
         <div className="text-xs text-muted-foreground tabular-nums font-medium bg-muted px-2 py-0.5 rounded">
-          {formatTime(currentTime)} / {formatTime(duration)}
+          <LiveTime time={currentTime} scale="source" /> / {formatTime(duration)}
         </div>
       </div>
     </div>

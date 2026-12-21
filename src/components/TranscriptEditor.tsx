@@ -13,7 +13,7 @@
  * - See current word highlighted during playback, and kept in view like song lyrics
  */
 
-import { useMemo, useCallback, useEffect, useRef } from "react";
+import { useMemo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { FileText, Film, LocateFixed, Type, Video } from "lucide-react";
 import { useTranscriptStore } from "@store/transcriptStore";
 import type { TranscriptionWord, Paragraph } from "../types/transcript";
@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { useWordSelection } from "@hooks/useWordSelection";
 import { useFollowScroll } from "@hooks/useFollowScroll";
 import { toSourceTime } from "@utils/edit-ranges";
+import { playbackClock, type PlaybackPosition } from "@utils/playback-clock";
 
 export interface TranscriptEditorProps {
   /** Optional className for container styling */
@@ -39,6 +40,20 @@ export interface TranscriptEditorProps {
   onSeek?: (time: number) => void;
   /** Removed segments for time conversion */
   removedSegments?: Array<{ start: number; end: number }>;
+}
+
+/** Finds the element of a word in the list */
+const wordSelector = (id: string) => `[data-word-id="${CSS.escape(id)}"]`;
+
+/** The word being spoken, and the last one that started: in a pause only the second exists */
+function findWords(words: TranscriptionWord[], sourceTime: number) {
+  let last: TranscriptionWord | undefined;
+  for (const word of words) {
+    if (word.startTime <= sourceTime && (!last || word.startTime >= last.startTime)) last = word;
+  }
+  last ??= words[0];
+  const spoken = last && sourceTime >= last.startTime && sourceTime < last.endTime;
+  return { spokenId: spoken ? last.id : null, lastId: last?.id ?? null };
 }
 
 /**
@@ -206,28 +221,58 @@ export function TranscriptEditor({
   // Combine selected IDs from store and drag selection
   const allSelectedIds = useMemo(() => {
     const combined = [...selectedWordIds, ...selectedRangeWords];
-    return Array.from(new Set(combined));
+    return new Set(combined);
   }, [selectedWordIds, selectedRangeWords]);
-
-  // The word being spoken, and the last one that started: in a pause only the second exists
-  const { currentPlayingWordId, lastWordId } = useMemo(() => {
-    const time = toSourceTime(currentTime, removedSegments);
-    let last: TranscriptionWord | undefined;
-    for (const word of words) {
-      if (word.startTime <= time && (!last || word.startTime >= last.startTime)) last = word;
-    }
-    last ??= words[0];
-    const spoken = last && time >= last.startTime && time < last.endTime;
-    return { currentPlayingWordId: spoken ? last.id : null, lastWordId: last?.id ?? null };
-  }, [currentTime, words, removedSegments]);
+  const wordsById = useMemo(() => new Map(words.map((word) => [word.id, word])), [words]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const { following, follow } = useFollowScroll({
-    scrollRef,
-    selector: lastWordId && `[data-word-id="${CSS.escape(lastWordId)}"]`,
-    currentTime,
-    isPlaying,
-  });
+  const { following, follow, track } = useFollowScroll(scrollRef, isPlaying);
+
+  // ---- The word of the video's time ----
+  // While the video plays, the time comes from the playback clock many times a second.
+  // Drawing thousands of words again for each would make playback stutter, so only the
+  // mark on the spoken word moves (data-playing), and the list scrolls.
+
+  const positionRef = useRef<PlaybackPosition>({ source: 0, edited: 0 });
+  const highlightedRef = useRef<HTMLElement | null>(null);
+
+  const highlight = useCallback((id: string | null) => {
+    const current = highlightedRef.current;
+    const shown = current?.isConnected ? current.dataset.wordId ?? null : null;
+    if (shown === id) return;
+    current?.removeAttribute("data-playing");
+    const span = id ? scrollRef.current?.querySelector<HTMLElement>(wordSelector(id)) ?? null : null;
+    span?.setAttribute("data-playing", "");
+    highlightedRef.current = span;
+  }, []);
+
+  const showPosition = useCallback((playing: boolean) => {
+    const { source, edited } = positionRef.current;
+    const { spokenId, lastId } = findWords(words, source);
+    highlight(spokenId);
+    track(lastId && wordSelector(lastId), edited, playing);
+  }, [words, highlight, track]);
+
+  // A new time from the app: the video went somewhere, paused or stopped. Otherwise the
+  // app still has the time at which playing started, and the clock knows better.
+  const appTimeRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (currentTime === appTimeRef.current) return;
+    appTimeRef.current = currentTime;
+    positionRef.current = { source: toSourceTime(currentTime, removedSegments), edited: currentTime };
+  }, [currentTime, removedSegments]);
+
+  // After every drawing, which can bring new words
+  useLayoutEffect(() => showPosition(isPlaying));
+
+  useEffect(
+    () =>
+      playbackClock.subscribe((position) => {
+        positionRef.current = position;
+        showPosition(true);
+      }),
+    [showPosition]
+  );
 
   const hasWords = words.length > 0;
 
@@ -324,9 +369,7 @@ export function TranscriptEditor({
               /* Paragraph mode rendering */
               <div className="space-y-3 w-full" onMouseUp={handleMouseUp}>
                 {paragraphs.map((paragraph) => {
-                  const paragraphWords = words.filter((w) =>
-                    paragraph.wordIds.includes(w.id)
-                  );
+                  const paragraphWords = paragraph.wordIds.flatMap((id) => wordsById.get(id) ?? []);
 
                   if (paragraphWords.length === 0) return null;
 
@@ -346,8 +389,7 @@ export function TranscriptEditor({
                             key={word.id}
                             word={word}
                             isDeleted={deletedWordIds.has(word.id)}
-                            isSelected={allSelectedIds.includes(word.id)}
-                            isPlaying={currentPlayingWordId === word.id}
+                            isSelected={allSelectedIds.has(word.id)}
                             onClick={handleWordClick}
                             onDoubleClick={handleWordDoubleClick}
                             onSeek={onSeek}
@@ -382,8 +424,7 @@ export function TranscriptEditor({
                           key={word.id}
                           word={word}
                           isDeleted={deletedWordIds.has(word.id)}
-                          isSelected={allSelectedIds.includes(word.id)}
-                          isPlaying={currentPlayingWordId === word.id}
+                          isSelected={allSelectedIds.has(word.id)}
                           onClick={handleWordClick}
                           onDoubleClick={handleWordDoubleClick}
                           onSeek={onSeek}

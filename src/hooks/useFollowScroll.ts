@@ -22,38 +22,87 @@ function glide(list: HTMLElement, target: number): () => void {
   return () => cancelAnimationFrame(frame);
 }
 
-interface FollowOptions {
-  scrollRef: RefObject<HTMLElement | null>;
-  /** Finds the element to keep in view */
-  selector: string | null;
-  currentTime: number;
-  isPlaying: boolean;
-}
-
 /**
  * Keeps the current line of a list in view while the video plays, like song lyrics.
  *
  * Scrolling by hand stops it, until the user asks for it again, presses play, or goes
  * to another place in the video.
+ *
+ * `track` is called with every new time, also many times a second during playback. It
+ * renders nothing, and does work only when the line changes.
  */
-export function useFollowScroll({ scrollRef, selector, currentTime, isPlaying }: FollowOptions) {
+export function useFollowScroll(scrollRef: RefObject<HTMLElement | null>, isPlaying: boolean) {
   const [following, setFollowing] = useState(true);
+  const followingRef = useRef(true);
   const pressedRef = useRef(false);
   const holdUntilRef = useRef(0);
   const targetRef = useRef<number | null>(null);
   const stopGlideRef = useRef(() => {});
+  // The line to keep in view, and whether the video plays
+  const wantedRef = useRef<{ selector: string | null; playing: boolean }>({ selector: null, playing: false });
+  // A scroll had to wait for the mouse: try again with the next time
+  const waitingRef = useRef(false);
+  const timeRef = useRef<number | null>(null);
 
-  // ---- Reasons to start again ----
+  const setFollowingNow = useCallback((on: boolean) => {
+    followingRef.current = on;
+    setFollowing(on);
+  }, []);
 
-  const timeRef = useRef(currentTime);
+  // ---- Scrolling ----
+
+  const keepInView = useCallback(() => {
+    waitingRef.current = false;
+    const list = scrollRef.current;
+    const { selector, playing } = wantedRef.current;
+    const line = selector && list?.querySelector(selector);
+    if (!list || !line || !followingRef.current) return;
+    if (pressedRef.current || Date.now() < holdUntilRef.current) {
+      waitingRef.current = true;
+      return;
+    }
+
+    const view = list.getBoundingClientRect();
+    const { top, bottom } = line.getBoundingClientRect();
+    // A paused video only needs its word to be visible
+    if (!playing && top >= view.top && bottom <= view.bottom) return;
+
+    const wanted = list.scrollTop + top - view.top - list.clientHeight * LINE_POSITION;
+    const target = Math.round(Math.max(0, Math.min(list.scrollHeight - list.clientHeight, wanted)));
+    // Words on the same line need no scrolling
+    if (Math.abs(target - (targetRef.current ?? list.scrollTop)) < 4) return;
+    targetRef.current = target;
+    const far = Math.abs(target - list.scrollTop) > list.clientHeight * 2;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    stopGlideRef.current();
+    if (far || still) list.scrollTop = target;
+    else stopGlideRef.current = glide(list, target);
+  }, [scrollRef]);
+
+  /** The line of the video's time, found by `selector`; `time` is in seconds */
+  const track = useCallback((selector: string | null, time: number, playing: boolean) => {
+    const jumped = timeRef.current !== null && Math.abs(time - timeRef.current) > JUMP_SECONDS;
+    timeRef.current = time;
+    const wanted = wantedRef.current;
+    const changed = selector !== wanted.selector || playing !== wanted.playing;
+    wantedRef.current = { selector, playing };
+    if (jumped && !followingRef.current) setFollowingNow(true);
+    if (changed || jumped || waitingRef.current) keepInView();
+  }, [keepInView, setFollowingNow]);
+
+  const follow = useCallback(() => {
+    targetRef.current = null;
+    holdUntilRef.current = 0;
+    setFollowingNow(true);
+    keepInView();
+  }, [keepInView, setFollowingNow]);
+
+  // Pressing play follows the video again
   useEffect(() => {
-    const jumped = Math.abs(currentTime - timeRef.current) > JUMP_SECONDS;
-    timeRef.current = currentTime;
-    if (jumped) setFollowing(true);
-  }, [currentTime]);
-  useEffect(() => {
-    if (isPlaying) setFollowing(true);
-  }, [isPlaying]);
+    if (!isPlaying) return;
+    setFollowingNow(true);
+    keepInView();
+  }, [isPlaying, setFollowingNow, keepInView]);
 
   // ---- Reasons to stop ----
 
@@ -63,7 +112,7 @@ export function useFollowScroll({ scrollRef, selector, currentTime, isPlaying }:
     const stop = () => {
       stopGlideRef.current();
       targetRef.current = null;
-      setFollowing(false);
+      setFollowingNow(false);
     };
     const press = (e: PointerEvent) => {
       // Hold still under the mouse
@@ -90,39 +139,7 @@ export function useFollowScroll({ scrollRef, selector, currentTime, isPlaying }:
       window.removeEventListener("pointerup", release);
       window.removeEventListener("pointercancel", release);
     };
-  }, [scrollRef]);
+  }, [scrollRef, setFollowingNow]);
 
-  // ---- Scrolling ----
-
-  // currentTime is here so that a scroll that had to wait happens a moment later
-  useEffect(() => {
-    const list = scrollRef.current;
-    const line = selector && list?.querySelector(selector);
-    if (!list || !line || !following) return;
-    if (pressedRef.current || Date.now() < holdUntilRef.current) return;
-
-    const view = list.getBoundingClientRect();
-    const { top, bottom } = line.getBoundingClientRect();
-    // A paused video only needs its word to be visible
-    if (!isPlaying && top >= view.top && bottom <= view.bottom) return;
-
-    const wanted = list.scrollTop + top - view.top - list.clientHeight * LINE_POSITION;
-    const target = Math.round(Math.max(0, Math.min(list.scrollHeight - list.clientHeight, wanted)));
-    // Words on the same line need no scrolling
-    if (Math.abs(target - (targetRef.current ?? list.scrollTop)) < 4) return;
-    targetRef.current = target;
-    const far = Math.abs(target - list.scrollTop) > list.clientHeight * 2;
-    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    stopGlideRef.current();
-    if (far || still) list.scrollTop = target;
-    else stopGlideRef.current = glide(list, target);
-  }, [scrollRef, selector, following, isPlaying, currentTime]);
-
-  const follow = useCallback(() => {
-    targetRef.current = null;
-    holdUntilRef.current = 0;
-    setFollowing(true);
-  }, []);
-
-  return { following, follow };
+  return { following, follow, track };
 }

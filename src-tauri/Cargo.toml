@@ -65,3 +65,8 @@ tempfile = "3"
 default = []
 # Transcribe on the graphics card through Vulkan. Building it needs the Vulkan SDK.
 gpu = ["whisper-rs/vulkan", "whisper-rs/raw-api"]
+
+# whisper.cpp with one change: the graphics work can ask for a low priority.
+# See vendor/README.md.
+[patch.crates-io]
+whisper-rs-sys = { path = "vendor/whisper-rs-sys" }

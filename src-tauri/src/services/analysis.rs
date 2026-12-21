@@ -31,7 +31,7 @@ impl Default for DetectionSettings {
             filler_sensitivity: 60.0,
             silence_enabled: true,
             silence_threshold: -55.0,
-            min_silence_duration: 500.0,
+            min_silence_duration: 2000.0,
         }
     }
 }

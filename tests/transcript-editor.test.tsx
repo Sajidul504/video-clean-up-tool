@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { TranscriptEditor } from "../src/components/TranscriptEditor";
 import { useTranscriptStore } from "../src/store/transcriptStore";
+import { playbackClock } from "../src/utils/playback-clock";
 import type { TranscriptionWord } from "../src/types/transcript";
 
 const LINE = 20;
@@ -94,4 +95,33 @@ it("leaves the text alone while paused, unless the word is out of view", () => {
   expect(scrollTo).not.toHaveBeenCalled();
   show(50, false);
   expect(scrollTo).toHaveBeenCalledTimes(1);
+});
+
+describe("while the video plays", () => {
+  const play = (time: number) => act(() => playbackClock.publish({ source: time, edited: time }));
+  const word = (i: number) => screen.getByText(`word${i}`);
+
+  it("marks the spoken word and follows it, from the time of the video", () => {
+    const { list } = setup();
+    play(30.2);
+    expect(word(30)).toHaveAttribute("data-playing");
+    expect(30 * LINE - list.scrollTop).toBe(VIEW * 0.4);
+    play(31.1);
+    expect(word(30)).not.toHaveAttribute("data-playing");
+    expect(word(31)).toHaveAttribute("data-playing");
+    // Between two words nothing is spoken
+    play(31.8);
+    expect(document.querySelector("[data-playing]")).toBeNull();
+  });
+
+  it("stays at the word where the video stopped", () => {
+    const { show } = setup();
+    show(10);
+    play(40.2);
+    scrollTo.mockClear();
+    // The app still has the time at which playing started
+    show(10, false);
+    expect(word(40)).toHaveAttribute("data-playing");
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
 });

@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { VideoPlayer } from "../src/components/VideoPlayer";
+import { playbackClock } from "../src/utils/playback-clock";
 
 const DURATION = 10;
 const REMOVED = [{ start: 8, end: 10 }];
 
 /** Keeps the state that App keeps for the player */
-function Player() {
+function Player({ removed = REMOVED }: { removed?: Array<{ start: number; end: number }> }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [seeks, setSeeks] = useState(0);
   return (
     <VideoPlayer
       videoSrc="video.mp4"
@@ -16,10 +18,14 @@ function Player() {
       currentTime={time}
       isPlaying={playing}
       playbackSpeed={1}
-      removedSegments={REMOVED}
+      removedSegments={removed}
+      seekCount={seeks}
       onTimeUpdate={setTime}
       onPlayPause={setPlaying}
-      onSeek={setTime}
+      onSeek={(t) => {
+        setTime(t);
+        setSeeks((n) => n + 1);
+      }}
       onSpeedChange={() => {}}
     />
   );
@@ -183,11 +189,132 @@ describe("VideoPlayer at a removed segment", () => {
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
 
     video.currentTime = 7.9;
-    frame(0);
+    act(() => frame(0));
     expect(video.currentTime).toBe(7.9);
     video.currentTime = 7.98;
-    frame(0);
+    act(() => frame(0));
     expect(video.currentTime).toBe(10);
     raf.mockRestore();
+  });
+});
+
+describe("while the video plays", () => {
+  it("pauses at once, before the app is drawn again", () => {
+    const onTimeUpdate = jest.fn();
+    const onPlayPause = jest.fn();
+    // The app has not been drawn since playing started
+    const { container } = render(
+      <VideoPlayer
+        videoSrc="video.mp4"
+        duration={DURATION}
+        currentTime={1}
+        isPlaying={true}
+        playbackSpeed={1}
+        removedSegments={REMOVED}
+        onTimeUpdate={onTimeUpdate}
+        onPlayPause={onPlayPause}
+        onSeek={() => {}}
+        onSpeedChange={() => {}}
+      />
+    );
+    const { video } = setupVideo(container);
+    act(() => void video.play());
+    video.currentTime = 4.5;
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(video.paused).toBe(true);
+    expect(onTimeUpdate).toHaveBeenCalledWith(4.5);
+    expect(onPlayPause).toHaveBeenCalledWith(false);
+  });
+
+  it("shows the time of the video without the app being drawn again", () => {
+    render(<Player />);
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    act(() => playbackClock.publish({ source: 3.4, edited: 3.4 }));
+    expect(screen.getByText("00:03 / 00:08")).toBeInTheDocument();
+  });
+
+  it("goes to a time the app already has: the video has moved on since", () => {
+    const props = {
+      videoSrc: "video.mp4", duration: DURATION, currentTime: 2, isPlaying: true, playbackSpeed: 1 as const,
+      removedSegments: REMOVED, onTimeUpdate: () => {}, onPlayPause: () => {}, onSeek: () => {}, onSpeedChange: () => {},
+    };
+    const { container, rerender } = render(<VideoPlayer {...props} seekCount={0} />);
+    const { video } = setupVideo(container);
+    video.currentTime = 6;
+    rerender(<VideoPlayer {...props} seekCount={1} />);
+    expect(video.currentTime).toBe(2);
+  });
+});
+
+describe("arrow keys", () => {
+  const key = (target: Element, name: string, init = {}) => fireEvent.keyDown(target, { key: name, ...init });
+  const frame = (n: number) => (n + 0.5) / 30;
+
+  it("step one picture at a time, wherever the last click was", () => {
+    const { container } = render(<Player />);
+    const { video } = setupVideo(container);
+    video.currentTime = 5; // picture 150
+    // false: the page does not scroll
+    expect(key(document.body, "ArrowRight")).toBe(false);
+    expect(video.currentTime).toBeCloseTo(frame(151));
+    key(document.body, "ArrowLeft");
+    key(screen.getByRole("button", { name: "Play" }), "ArrowLeft");
+    expect(video.currentTime).toBeCloseTo(frame(149));
+    // The seek bar of the player too
+    key(screen.getByLabelText("Seek"), "ArrowLeft");
+    expect(video.currentTime).toBeCloseTo(frame(148));
+    expect(video.paused).toBe(true);
+  });
+
+  it("do nothing while the video plays: only the space bar and the button pause it", () => {
+    const { container } = render(<Player />);
+    const { video } = setupVideo(container);
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    video.currentTime = 5;
+    for (const arrow of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+      expect(key(document.body, arrow)).toBe(true);
+    }
+    expect(video.paused).toBe(false);
+    expect(video.currentTime).toBe(5);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  it("up and down go to the next and the previous cut, just before it", () => {
+    const cuts = [{ start: 2, end: 3 }, { start: 5, end: 6 }];
+    const { container } = render(<Player removed={cuts} />);
+    const { video } = setupVideo(container);
+    video.currentTime = 0.5;
+    key(document.body, "ArrowUp");
+    expect(video.currentTime).toBeCloseTo(2 - 0.5 / 30);
+    key(document.body, "ArrowUp");
+    expect(video.currentTime).toBeCloseTo(5 - 0.5 / 30);
+    // No cut after the last one
+    key(document.body, "ArrowUp");
+    expect(video.currentTime).toBeCloseTo(5 - 0.5 / 30);
+    key(document.body, "ArrowDown");
+    expect(video.currentTime).toBeCloseTo(2 - 0.5 / 30);
+    // The edited video is 1 s shorter before the second cut
+    key(document.body, "ArrowUp");
+    expect(screen.getByText("00:03 / 00:08")).toBeInTheDocument();
+  });
+
+  it("pass over removed parts", () => {
+    const { container } = render(<Player />);
+    const { video } = setupVideo(container);
+    video.currentTime = frame(239); // 7.98, the last picture before 8-10 s
+    key(document.body, "ArrowRight");
+    expect(video.currentTime).toBe(10);
+    key(document.body, "ArrowLeft");
+    expect(video.currentTime).toBeCloseTo(frame(239));
+  });
+
+  it("leave sliders and text fields alone", () => {
+    const { container } = render(<><input type="range" aria-label="Other slider" /><input aria-label="Name" /><Player /></>);
+    const { video } = setupVideo(container);
+    video.currentTime = 5;
+    key(screen.getByLabelText("Other slider"), "ArrowRight");
+    key(screen.getByLabelText("Name"), "ArrowRight");
+    key(screen.getByLabelText("Volume"), "ArrowRight");
+    expect(video.currentTime).toBe(5);
   });
 });
