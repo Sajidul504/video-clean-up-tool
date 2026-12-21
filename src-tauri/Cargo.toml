@@ -63,3 +63,5 @@ tempfile = "3"
 
 [features]
 default = []
+# Transcribe on the graphics card through Vulkan. Building it needs the Vulkan SDK.
+gpu = ["whisper-rs/vulkan", "whisper-rs/raw-api"]

@@ -38,7 +38,7 @@ export function useKeyboardShortcuts() {
       const modifierKey = isMac ? e.metaKey : e.ctrlKey;
 
       // Check for Z key with modifier
-      if (modifierKey && e.key === "z") {
+      if (modifierKey && e.key.toLowerCase() === "z") {
         // Prevent browser's native undo (e.g., in input fields)
         e.preventDefault();
 

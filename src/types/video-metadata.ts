@@ -36,8 +36,8 @@ export interface VideoMetadata {
  * Waveform data for timeline visualization
  */
 export interface WaveformData {
-  /** Number of samples per second */
+  /** Number of peaks per second */
   samples_per_second: number;
-  /** Normalized amplitude values (0.0 - 1.0) */
-  data: number[];
+  /** Loudest point of each step (0-255). Empty if the video has no audio. */
+  peaks: number[];
 }

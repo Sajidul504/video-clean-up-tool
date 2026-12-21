@@ -10,11 +10,11 @@
  * - Press Delete key to delete selected words
  * - Delete/restore entire paragraphs in paragraph mode
  * - Click to seek video to word timestamp
- * - See current word highlighted during playback
+ * - See current word highlighted during playback, and kept in view like song lyrics
  */
 
-import { useMemo, useCallback, useEffect } from "react";
-import { FileText, Film, Type, Video } from "lucide-react";
+import { useMemo, useCallback, useEffect, useRef } from "react";
+import { FileText, Film, LocateFixed, Type, Video } from "lucide-react";
 import { useTranscriptStore } from "@store/transcriptStore";
 import type { TranscriptionWord, Paragraph } from "../types/transcript";
 import { WordSpan } from "./WordSpan";
@@ -24,6 +24,8 @@ import { Button } from "./ui/button";
 import { SegmentHeader } from "./ui/segment-header";
 import { cn } from "@/lib/utils";
 import { useWordSelection } from "@hooks/useWordSelection";
+import { useFollowScroll } from "@hooks/useFollowScroll";
+import { toSourceTime } from "@utils/edit-ranges";
 
 export interface TranscriptEditorProps {
   /** Optional className for container styling */
@@ -32,6 +34,7 @@ export interface TranscriptEditorProps {
   onSwitchToClips?: () => void;
   /** Current video playback time for word highlighting (effective time) */
   currentTime?: number;
+  isPlaying?: boolean;
   /** Callback to seek video to a specific timestamp */
   onSeek?: (time: number) => void;
   /** Removed segments for time conversion */
@@ -60,6 +63,7 @@ export function TranscriptEditor({
   className,
   onSwitchToClips,
   currentTime = 0,
+  isPlaying = false,
   onSeek,
   removedSegments = [],
 }: TranscriptEditorProps) {
@@ -205,27 +209,25 @@ export function TranscriptEditor({
     return Array.from(new Set(combined));
   }, [selectedWordIds, selectedRangeWords]);
 
-  // Find the currently playing word based on video time
-  const currentPlayingWordId = useMemo(() => {
-    if (currentTime < 0 || words.length === 0) return null;
-
-    // Convert effective time to original time for word matching
-    let originalTime = currentTime;
-    for (const seg of removedSegments) {
-      if (seg.start <= originalTime) {
-        originalTime += seg.end - seg.start;
-      } else {
-        break;
-      }
+  // The word being spoken, and the last one that started: in a pause only the second exists
+  const { currentPlayingWordId, lastWordId } = useMemo(() => {
+    const time = toSourceTime(currentTime, removedSegments);
+    let last: TranscriptionWord | undefined;
+    for (const word of words) {
+      if (word.startTime <= time && (!last || word.startTime >= last.startTime)) last = word;
     }
-
-    // Find the word whose time range contains the original time
-    const currentWord = words.find(
-      (w) => originalTime >= w.startTime && originalTime < w.endTime
-    );
-
-    return currentWord?.id ?? null;
+    last ??= words[0];
+    const spoken = last && time >= last.startTime && time < last.endTime;
+    return { currentPlayingWordId: spoken ? last.id : null, lastWordId: last?.id ?? null };
   }, [currentTime, words, removedSegments]);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const { following, follow } = useFollowScroll({
+    scrollRef,
+    selector: lastWordId && `[data-word-id="${CSS.escape(lastWordId)}"]`,
+    currentTime,
+    isPlaying,
+  });
 
   const hasWords = words.length > 0;
 
@@ -305,40 +307,77 @@ export function TranscriptEditor({
       )}
 
       {/* Transcript Content */}
-      <ScrollArea className="flex-1 min-w-0">
-        <div className="p-4 text-foreground min-w-0 overflow-hidden">
-          {!hasWords ? (
-            <div className="flex flex-col items-center justify-center h-48 text-center">
-              <FileText className="w-12 h-12 opacity-30 mb-3" />
-              <p className="text-sm opacity-80 mb-1">
-                No transcript available
-              </p>
-              <p className="text-xs opacity-60">
-                Import a video to start transcription
-              </p>
-            </div>
-          ) : editMode === "paragraph" ? (
-            /* Paragraph mode rendering */
-            <div className="space-y-3 w-full" onMouseUp={handleMouseUp}>
-              {paragraphs.map((paragraph) => {
-                const paragraphWords = words.filter((w) =>
-                  paragraph.wordIds.includes(w.id)
-                );
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        <ScrollArea ref={scrollRef} className="flex-1 min-w-0">
+          <div className="p-4 text-foreground min-w-0 overflow-hidden">
+            {!hasWords ? (
+              <div className="flex flex-col items-center justify-center h-48 text-center">
+                <FileText className="w-12 h-12 opacity-30 mb-3" />
+                <p className="text-sm opacity-80 mb-1">
+                  No transcript available
+                </p>
+                <p className="text-xs opacity-60">
+                  Import a video to start transcription
+                </p>
+              </div>
+            ) : editMode === "paragraph" ? (
+              /* Paragraph mode rendering */
+              <div className="space-y-3 w-full" onMouseUp={handleMouseUp}>
+                {paragraphs.map((paragraph) => {
+                  const paragraphWords = words.filter((w) =>
+                    paragraph.wordIds.includes(w.id)
+                  );
 
-                if (paragraphWords.length === 0) return null;
+                  if (paragraphWords.length === 0) return null;
 
-                const isDeleted = isParagraphDeleted(paragraph);
+                  const isDeleted = isParagraphDeleted(paragraph);
 
-                return (
-                  <div key={paragraph.id} className="w-full min-w-0">
-                    <SegmentHeader
-                      paragraph={paragraph}
-                      isDeleted={isDeleted}
-                      onDelete={handleDeleteParagraph}
-                      onRestore={handleRestoreParagraph}
-                    />
-                    <div className="text-sm leading-relaxed pl-3 py-2 break-words w-full">
-                      {paragraphWords.map((word) => (
+                  return (
+                    <div key={paragraph.id} className="w-full min-w-0">
+                      <SegmentHeader
+                        paragraph={paragraph}
+                        isDeleted={isDeleted}
+                        onDelete={handleDeleteParagraph}
+                        onRestore={handleRestoreParagraph}
+                      />
+                      <div className="text-sm leading-relaxed pl-3 py-2 break-words w-full">
+                        {paragraphWords.map((word) => (
+                          <WordSpan
+                            key={word.id}
+                            word={word}
+                            isDeleted={deletedWordIds.has(word.id)}
+                            isSelected={allSelectedIds.includes(word.id)}
+                            isPlaying={currentPlayingWordId === word.id}
+                            onClick={handleWordClick}
+                            onDoubleClick={handleWordDoubleClick}
+                            onSeek={onSeek}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              /* Word mode rendering */
+              <div className="space-y-4 w-full" onMouseUp={handleMouseUp}>
+                {/* Render words grouped by clip */}
+                {clipsGrouped.map((clip) => (
+                  <div key={clip.clipId} className="w-full min-w-0">
+                    {/* Clip header */}
+                    <div className="flex items-center gap-2 mb-2 pb-1 border-b border-border/50">
+                      <Film className="w-3 h-3 text-muted-foreground" />
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {clip.clipName}
+                      </span>
+                      <Badge variant="outline" className="text-xs">
+                        {clip.words.length} words
+                      </Badge>
+                    </div>
+
+                    {/* Words */}
+                    <div className="text-sm leading-relaxed w-full break-words">
+                      {clip.words.map((word) => (
                         <WordSpan
                           key={word.id}
                           word={word}
@@ -352,47 +391,22 @@ export function TranscriptEditor({
                       ))}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          ) : (
-            /* Word mode rendering */
-            <div className="space-y-4 w-full" onMouseUp={handleMouseUp}>
-              {/* Render words grouped by clip */}
-              {clipsGrouped.map((clip) => (
-                <div key={clip.clipId} className="w-full min-w-0">
-                  {/* Clip header */}
-                  <div className="flex items-center gap-2 mb-2 pb-1 border-b border-border/50">
-                    <Film className="w-3 h-3 text-muted-foreground" />
-                    <span className="text-xs font-medium text-muted-foreground">
-                      {clip.clipName}
-                    </span>
-                    <Badge variant="outline" className="text-xs">
-                      {clip.words.length} words
-                    </Badge>
-                  </div>
-
-                  {/* Words */}
-                  <div className="text-sm leading-relaxed w-full break-words">
-                    {clip.words.map((word) => (
-                      <WordSpan
-                        key={word.id}
-                        word={word}
-                        isDeleted={deletedWordIds.has(word.id)}
-                        isSelected={allSelectedIds.includes(word.id)}
-                        isPlaying={currentPlayingWordId === word.id}
-                        onClick={handleWordClick}
-                        onDoubleClick={handleWordDoubleClick}
-                        onSeek={onSeek}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </ScrollArea>
+                ))}
+              </div>
+            )}
+          </div>
+        </ScrollArea>
+        {hasWords && !following && (
+          <Button
+            size="sm"
+            onClick={follow}
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 h-7 gap-1.5 rounded-full text-xs shadow-lg"
+          >
+            <LocateFixed className="w-3.5 h-3.5" />
+            Follow video
+          </Button>
+        )}
+      </div>
     </aside>
   );
 }

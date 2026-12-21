@@ -5,7 +5,7 @@
  */
 
 /**
- * Represents a detected segment (filler word, silence, or transcript cut) in a video clip
+ * Represents a detected segment (filler word, silence, transcript cut, or a cut added on the timeline) in a video clip
  */
 export interface Segment {
   /** Unique segment identifier */
@@ -19,7 +19,7 @@ export interface Segment {
   /** Segment duration in seconds (optional, calculated from startTime/endTime) */
   duration?: number;
   /** Type of segment */
-  type: "filler_word" | "silence" | "content" | "transcript_cut";
+  type: "filler_word" | "silence" | "content" | "transcript_cut" | "user_cut";
   /** Detected filler word text (null for silence, "Deleted" for transcript cuts) */
   content?: string;
   /** ML confidence score (0-1, optional for transcript cuts) */

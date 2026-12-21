@@ -15,6 +15,7 @@ pub mod audio_extractor;
 pub mod audio_processor;
 pub mod crash_recovery;
 pub mod filler_detector;
+pub mod gpu;
 pub mod model_manager;
 pub mod original_export;
 pub mod project_io;
@@ -28,6 +29,9 @@ pub mod waveform;
 
 /// Create a command for a helper program (FFmpeg, ffprobe) that does not flash
 /// a console window on Windows.
+///
+/// Windows looks next to the app before it looks on `PATH`, so an installed app uses
+/// the FFmpeg that `scripts/build-installer.js` puts there.
 pub(crate) fn hidden_command(program: &str) -> std::process::Command {
     #[allow(unused_mut)]
     let mut cmd = std::process::Command::new(program);

@@ -36,12 +36,10 @@ pub struct SilenceSegment {
 /// Configuration for silence detection
 #[derive(Debug, Clone)]
 pub struct SilenceDetectionConfig {
-    /// Minimum silence duration in seconds
+    /// Silence that may stay, in seconds. Only what goes over it is reported.
     pub min_duration: f64,
     /// Amplitude threshold (0-1) below which is considered silence
     pub amplitude_threshold: f64,
-    /// Pause to leave next to speech on each side of a silence, in seconds
-    pub padding: f64,
 }
 
 impl Default for SilenceDetectionConfig {
@@ -49,7 +47,6 @@ impl Default for SilenceDetectionConfig {
         Self {
             min_duration: 0.5,
             amplitude_threshold: 0.02,
-            padding: 0.1,
         }
     }
 }
@@ -74,6 +71,9 @@ impl Default for AudioAnalysisConfig {
         }
     }
 }
+
+/// Less silence than this over the limit is not worth a cut, in seconds
+const MIN_EXCESS: f64 = 0.05;
 
 /// Sample rate used for analysis. Audio is always resampled to this rate first,
 /// so times never depend on the rate of the original recording.
@@ -292,6 +292,10 @@ fn extract_audio_samples(video_path: &str) -> Result<Vec<f32>, String> {
 /// `padding` seconds of pause are left next to speech, so cutting a silence never
 /// clips the end or start of a word. The start and end of the file have no speech
 /// next to them and are not padded.
+/// Find the part of each silence that goes over `config.min_duration`
+///
+/// The allowed pause stays next to the speech, half of it on each side. Before the
+/// first and after the last sound there is only one side, which gets all of it.
 fn detect_silences(
     samples: &[f32],
     sample_rate: u32,
@@ -317,13 +321,15 @@ fn detect_silences(
     for (from, to) in quiet {
         let raw_start = from as f64 * Loudness::STEP;
         let raw_end = (to as f64 * Loudness::STEP).min(total);
-        if raw_end - raw_start < config.min_duration {
-            continue;
-        }
-
-        let start = if from == 0 { 0.0 } else { raw_start + config.padding };
-        let end = if to == loudness.db.len() { total } else { raw_end - config.padding };
-        if end - start < 0.05 {
+        let (before, after) = if to == loudness.db.len() {
+            (config.min_duration, 0.0)
+        } else if from == 0 {
+            (0.0, config.min_duration)
+        } else {
+            (config.min_duration / 2.0, config.min_duration / 2.0)
+        };
+        let (start, end) = (raw_start + before, raw_end - after);
+        if end - start < MIN_EXCESS {
             continue;
         }
 
@@ -379,7 +385,6 @@ mod tests {
         let config = SilenceDetectionConfig::default();
         assert_eq!(config.min_duration, 0.5);
         assert_eq!(config.amplitude_threshold, 0.02);
-        assert_eq!(config.padding, 0.1);
     }
 
     #[test]
@@ -437,19 +442,33 @@ mod tests {
     }
 
     #[test]
-    fn silence_leaves_a_pause_next_to_speech() {
+    fn only_the_excess_of_a_silence_is_reported() {
         let samples = recording(6.0, 16_000, &[(0.0, 2.0), (4.0, 6.0)], 0.5, 0.0005);
-        assert_one_silence(&samples, 16_000, 2.1, 3.9);
+        assert_one_silence(&samples, 16_000, 2.25, 3.75);
+
+        let config = SilenceDetectionConfig { min_duration: 1.2, ..Default::default() };
+        let found = detect_silences(&samples, 16_000, &config).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!((2.0 - found[0].duration - 1.2).abs() < 0.03, "{:?}", found);
+    }
+
+    #[test]
+    fn silence_at_the_start_and_end_keeps_the_pause_next_to_speech() {
+        let samples = recording(6.0, 16_000, &[(2.0, 4.0)], 0.5, 0.0005);
+        let found = detect_silences(&samples, 16_000, &SilenceDetectionConfig::default()).unwrap();
+        assert_eq!(found.len(), 2, "{:?}", found);
+        assert!(found[0].start == 0.0 && (found[0].end - 1.5).abs() < 0.03, "{:?}", found);
+        assert!((found[1].start - 4.5).abs() < 0.03 && (found[1].end - 6.0).abs() < 0.03, "{:?}", found);
     }
 
     #[test]
     fn silence_is_found_in_noisy_and_in_quiet_recordings() {
         let noisy = recording(6.0, 16_000, &[(0.0, 2.0), (4.0, 6.0)], 0.6, 0.03);
-        assert_one_silence(&noisy, 16_000, 2.1, 3.9);
+        assert_one_silence(&noisy, 16_000, 2.25, 3.75);
 
         // Quieter than the default threshold throughout: speech must not be cut.
         let quiet = recording(6.0, 16_000, &[(0.0, 2.0), (4.0, 6.0)], 0.015, 0.0002);
-        assert_one_silence(&quiet, 16_000, 2.1, 3.9);
+        assert_one_silence(&quiet, 16_000, 2.25, 3.75);
     }
 
     #[test]
@@ -459,14 +478,14 @@ mod tests {
         samples.extend(recording(15.0, 16_000, &[(0.0, 6.0), (8.0, 15.0)], 0.12, 0.002));
         let found = detect_silences(&samples, 16_000, &SilenceDetectionConfig::default()).unwrap();
         assert_eq!(found.len(), 2, "{:?}", found);
-        assert!((found[0].start - 5.1).abs() < 0.03 && (found[0].end - 6.9).abs() < 0.03, "{:?}", found);
-        assert!((found[1].start - 21.1).abs() < 0.03 && (found[1].end - 22.9).abs() < 0.03, "{:?}", found);
+        assert!((found[0].start - 5.25).abs() < 0.03 && (found[0].end - 6.75).abs() < 0.03, "{:?}", found);
+        assert!((found[1].start - 21.25).abs() < 0.03 && (found[1].end - 22.75).abs() < 0.03, "{:?}", found);
     }
 
     #[test]
     fn long_silence_with_only_noise_is_found() {
         let samples = recording(60.0, 16_000, &[(0.0, 5.0), (50.0, 60.0)], 0.3, 0.002);
-        assert_one_silence(&samples, 16_000, 5.1, 49.9);
+        assert_one_silence(&samples, 16_000, 5.25, 49.75);
     }
 
     #[test]
@@ -475,6 +494,6 @@ mod tests {
         assert!(detect_silences(&pause, 16_000, &SilenceDetectionConfig::default()).unwrap().is_empty());
 
         let click = recording(6.0, 16_000, &[(0.0, 2.0), (3.0, 3.01), (4.0, 6.0)], 0.5, 0.0005);
-        assert_one_silence(&click, 16_000, 2.1, 3.9);
+        assert_one_silence(&click, 16_000, 2.25, 3.75);
     }
 }

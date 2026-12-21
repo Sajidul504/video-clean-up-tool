@@ -32,6 +32,8 @@ import { Separator } from "./ui/separator";
 import { Tooltip } from "./ui/tooltip";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
+import { fillerGroup } from "../utils/filler-groups";
+import type { ExportOptions } from "../types/export-settings";
 import type { Segment } from "../types/segment";
 import type { AnalysisStatistics, DetectionSettings } from "../services/analysis-service";
 
@@ -56,8 +58,14 @@ export interface AIToolsPanelProps {
   onAnalyze: (videoPath: string, clipId: string, settings: DetectionSettings) => void;
   /** Toggle segment active state */
   onSegmentToggle: (segmentId: string) => void;
+  /** Remove or keep all filler words of one kind */
+  onFillersRemovedChange: (group: string, removed: boolean) => void;
   /** Reset analysis state */
   onReset: () => void;
+  /** What the export does with detected items and sound */
+  exportOptions: ExportOptions;
+  /** Change the export options */
+  onExportOptionsChange: (options: ExportOptions) => void;
   /** Whether the panel is visible */
   isVisible?: boolean;
 }
@@ -73,15 +81,18 @@ export function AIToolsPanel({
   error,
   onAnalyze,
   onSegmentToggle,
+  onFillersRemovedChange,
   onReset,
+  exportOptions,
+  onExportOptionsChange,
   isVisible = true,
 }: AIToolsPanelProps) {
   const [filterType, setFilterType] = useState<"all" | "filler" | "silence">("all");
   const [settings, setSettings] = useState<DetectionSettings>({
     fillerWordsEnabled: true,
-    fillerSensitivity: 75,
+    fillerSensitivity: 60,
     silenceEnabled: true,
-    silenceThreshold: -40,
+    silenceThreshold: -55,
     minSilenceDuration: 500,
   });
   const [showSettings, setShowSettings] = useState(false);
@@ -105,6 +116,20 @@ export function AIToolsPanel({
     () => segments.filter((s) => s.type === "silence").length,
     [segments]
   );
+
+  // Each kind of filler word with how many there are and how many are removed
+  const fillerGroups = useMemo(() => {
+    const groups = new Map<string, { total: number; removed: number }>();
+    for (const segment of segments) {
+      const name = fillerGroup(segment);
+      if (!name) continue;
+      const group = groups.get(name) ?? { total: 0, removed: 0 };
+      group.total += 1;
+      if (!segment.isActive) group.removed += 1;
+      groups.set(name, group);
+    }
+    return [...groups].sort(([, a], [, b]) => b.total - a.total);
+  }, [segments]);
 
   // Handle analyze button click
   const handleAnalyze = useCallback(() => {
@@ -245,7 +270,7 @@ export function AIToolsPanel({
                       </div>
                       <div className="space-y-1">
                         <div className="flex justify-between text-xs opacity-70">
-                          <span>Min Duration</span>
+                          <span>Silence to keep</span>
                           <span>{settings.minSilenceDuration}ms</span>
                         </div>
                         <Slider
@@ -257,6 +282,9 @@ export function AIToolsPanel({
                           max={2000}
                           step={100}
                         />
+                        <p className="text-xs opacity-70">
+                          Longer silences are shortened to this length.
+                        </p>
                       </div>
                     </div>
                   )}
@@ -396,6 +424,35 @@ export function AIToolsPanel({
             </Card>
           )}
 
+          {/* Filler Words Card */}
+          {fillerGroups.length > 0 && (
+            <Card>
+              <CardHeader className="p-3 pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Scissors className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  Filler Words to Cut
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-3 pt-0 space-y-2">
+                {fillerGroups.map(([name, { total, removed }]) => (
+                  <div key={name} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="truncate">{name}</span>
+                    <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                      {removed} of {total}
+                    </span>
+                    <Switch
+                      aria-label={`Cut "${name}"`}
+                      checked={removed > 0}
+                      disabled={!exportOptions.removeDetected}
+                      onCheckedChange={(checked) => onFillersRemovedChange(name, checked)}
+                    />
+                  </div>
+                ))}
+                <p className="text-xs opacity-70">Also used for the next videos you analyze.</p>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Detected Segments Card */}
           {segments.length > 0 && (
             <Card>
@@ -407,7 +464,13 @@ export function AIToolsPanel({
                   </CardTitle>
                   <div className="flex items-center gap-1">
                     <Tooltip content="Toggle all segments">
-                      <Button variant="ghost" size="icon" className="h-6 w-6" onClick={handleToggleAll}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6"
+                        onClick={handleToggleAll}
+                        disabled={!exportOptions.removeDetected}
+                      >
                         <Settings2 className="w-3 h-3 text-foreground" />
                       </Button>
                     </Tooltip>
@@ -417,6 +480,7 @@ export function AIToolsPanel({
                         size="icon"
                         className="h-6 w-6 text-destructive"
                         onClick={handleRemoveAll}
+                        disabled={!exportOptions.removeDetected}
                       >
                         <X className="w-3 h-3" />
                       </Button>
@@ -462,7 +526,12 @@ export function AIToolsPanel({
               </CardHeader>
               <CardContent className="p-2 pt-0">
                 <ScrollArea className="h-48">
-                  <div className="space-y-1 pr-2">
+                  <div
+                    className={cn(
+                      "space-y-1 pr-2",
+                      !exportOptions.removeDetected && "opacity-50 pointer-events-none"
+                    )}
+                  >
                     {filteredSegments.map((segment) => (
                       <div
                         key={segment.id}
@@ -525,7 +594,7 @@ export function AIToolsPanel({
           )}
 
           {/* Export Options Card */}
-          {statistics && statistics.time_saved > 0 && (
+          {videoPath && (
             <Card>
               <CardHeader className="p-3 pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
@@ -534,13 +603,27 @@ export function AIToolsPanel({
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-3 pt-0 space-y-2">
+                {segments.length > 0 && (
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="text-muted-foreground">Remove detected items</span>
+                    <Switch
+                      aria-label="Remove detected items"
+                      checked={exportOptions.removeDetected}
+                      onCheckedChange={(checked) =>
+                        onExportOptionsChange({ ...exportOptions, removeDetected: checked })
+                      }
+                    />
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Remove detected items</span>
-                  <Switch checked={true} />
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-muted-foreground">Keep original audio</span>
-                  <Switch checked={false} />
+                  <span className="text-muted-foreground">Keep original audio quality</span>
+                  <Switch
+                    aria-label="Keep original audio quality"
+                    checked={exportOptions.keepOriginalAudio}
+                    onCheckedChange={(checked) =>
+                      onExportOptionsChange({ ...exportOptions, keepOriginalAudio: checked })
+                    }
+                  />
                 </div>
               </CardContent>
             </Card>

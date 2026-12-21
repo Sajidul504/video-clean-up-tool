@@ -4,137 +4,84 @@
  * Generates audio waveform data for timeline visualization.
  */
 
+use std::io::Read;
 use std::path::Path;
+use std::process::Stdio;
 use tauri::Emitter;
+
+/// Rate the audio is read at. Plenty for drawing, and quick to go through.
+const SAMPLE_RATE: usize = 16_000;
 
 /// Waveform data for visualization
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WaveformData {
-    pub amplitudes: Vec<f32>,
+    /// Loudest point of each step, 0-255. The loudest of the whole video is 255.
+    pub peaks: Vec<u8>,
     pub samples_per_second: usize,
-    pub duration: f64,
 }
 
 /// Generate audio waveform data from a video file
 ///
-/// # Arguments
-/// * `video_path` - Path to the video file
-/// * `samples_per_second` - Number of amplitude samples per second
-///
-/// # Returns
-/// Waveform data with normalized amplitudes (0.0 - 1.0)
+/// The first peak is at the start of the video, also when its audio starts later.
 pub fn generate_waveform(video_path: &str, samples_per_second: usize) -> Result<WaveformData, String> {
     if !Path::new(video_path).exists() {
         return Err(format!("Video file not found: {}", video_path));
     }
+    let samples_per_second = samples_per_second.clamp(1, 1000);
 
-    // Get duration using ffprobe
-    let duration = get_audio_duration(video_path)?;
-
-    // Use ffmpeg to extract audio as raw f32 data
-    let output = super::hidden_command("ffmpeg")
-        .args([
-            "-i", video_path,
-            "-vn",  // No video
-            "-acodec", "pcm_f32le",  // 32-bit float PCM
-            "-ac", "1",  // Mono
-            "-ar", "48000",  // 48kHz sample rate
-            "-f", "f32le",  // Raw 32-bit float little-endian
-            "-",  // Output to stdout
-        ])
-        .output()
+    let mut ffmpeg = super::hidden_command("ffmpeg")
+        .args(["-v", "error", "-i", video_path, "-vn", "-ac", "1"])
+        .args(["-af", &format!("aresample={}:async=1:first_pts=0", SAMPLE_RATE)])
+        .args(["-f", "s16le", "-"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
         .map_err(|e| format!("Failed to run ffmpeg: {}", e))?;
+    let audio = ffmpeg.stdout.take().ok_or("Failed to read audio")?;
+    let peaks = read_peaks(audio, samples_per_second);
+    let _ = ffmpeg.wait();
+    let peaks = peaks.map_err(|e| format!("Failed to read audio: {}", e))?;
 
-    if !output.status.success() && output.stdout.is_empty() {
-        return Err("Failed to extract audio data".to_string());
-    }
-
-    // Parse raw audio data
-    let audio_data = output.stdout;
-    let samples: Vec<f32> = audio_data
-        .chunks(4)
-        .filter_map(|chunk| {
-            if chunk.len() == 4 {
-                let bytes = [chunk[0], chunk[1], chunk[2], chunk[3]];
-                Some(f32::from_le_bytes(bytes))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    if samples.is_empty() {
+    if peaks.is_empty() {
         return Err("No audio samples extracted".to_string());
     }
-
-    let sample_rate = 48000u32;
-    let target_samples = (duration * samples_per_second as f64) as usize;
-    let samples_per_window = (sample_rate as usize / samples_per_second).max(1);
-
-    // Downsample to target sample rate
-    let mut amplitudes = Vec::with_capacity(target_samples);
-    let mut current_max = 0.0f32;
-
-    for (i, &sample) in samples.iter().enumerate() {
-        let abs_sample = sample.abs();
-        current_max = current_max.max(abs_sample);
-
-        if (i + 1) % samples_per_window == 0 {
-            amplitudes.push(current_max);
-            current_max = 0.0;
-
-            if amplitudes.len() >= target_samples {
-                break;
-            }
-        }
-    }
-
-    // Handle remaining samples
-    if !amplitudes.is_empty() && current_max > 0.0 {
-        amplitudes.push(current_max);
-    }
-
-    // Pad if needed
-    while amplitudes.len() < target_samples {
-        amplitudes.push(0.0);
-    }
-
-    // Normalize to 0-1 range
-    let max_amp = amplitudes.iter().cloned().fold(0.0_f32, |a, b| a.max(b));
-    if max_amp > 0.0 {
-        for amp in &mut amplitudes {
-            *amp /= max_amp;
-        }
-    }
-
-    Ok(WaveformData {
-        amplitudes,
-        samples_per_second,
-        duration,
-    })
+    Ok(WaveformData { peaks: normalize(&peaks), samples_per_second })
 }
 
-/// Get audio duration using ffprobe
-fn get_audio_duration(video_path: &str) -> Result<f64, String> {
-    let output = super::hidden_command("ffprobe")
-        .args([
-            "-v", "quiet",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            video_path,
-        ])
-        .output()
-        .map_err(|e| format!("Failed to run ffprobe: {}", e))?;
-
-    if !output.status.success() {
-        return Err("Failed to get duration".to_string());
+/// The loudest sample of every step in 16 bit mono audio
+fn read_peaks(mut audio: impl Read, samples_per_second: usize) -> std::io::Result<Vec<u16>> {
+    let mut peaks: Vec<u16> = Vec::new();
+    let mut buffer = vec![0u8; 1 << 16];
+    let mut filled = 0;
+    let mut index = 0usize;
+    loop {
+        let read = audio.read(&mut buffer[filled..])?;
+        if read == 0 {
+            return Ok(peaks);
+        }
+        filled += read;
+        for sample in buffer[..filled].chunks_exact(2) {
+            let level = i16::from_le_bytes([sample[0], sample[1]]).unsigned_abs();
+            // Counted from the start, so that steps never drift away from the video.
+            let step = index * samples_per_second / SAMPLE_RATE;
+            match peaks.get_mut(step) {
+                Some(peak) => *peak = level.max(*peak),
+                None => peaks.push(level),
+            }
+            index += 1;
+        }
+        // Half a sample can be left over.
+        if filled % 2 == 1 {
+            buffer[0] = buffer[filled - 1];
+        }
+        filled %= 2;
     }
+}
 
-    let duration_str = String::from_utf8_lossy(&output.stdout);
-    duration_str
-        .trim()
-        .parse::<f64>()
-        .map_err(|_| "Invalid duration value".to_string())
+fn normalize(peaks: &[u16]) -> Vec<u8> {
+    let loudest = peaks.iter().copied().max().unwrap_or(0).max(1) as u32;
+    peaks.iter().map(|&peak| (peak as u32 * 255 / loudest) as u8).collect()
 }
 
 /// Generate waveform asynchronously (background thread)
@@ -166,15 +113,26 @@ mod tests {
     }
 
     #[test]
-    fn test_waveform_data_structure() {
-        let data = WaveformData {
-            amplitudes: vec![0.0, 0.5, 1.0, 0.5, 0.0],
-            samples_per_second: 10,
-            duration: 0.5,
-        };
+    fn peaks_stay_in_step_with_the_audio() {
+        // One loud sample at 1.5 s, and an odd number of bytes per read
+        struct Pieces(Vec<u8>, usize);
+        impl Read for Pieces {
+            fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+                let n = 777.min(buffer.len()).min(self.0.len() - self.1);
+                buffer[..n].copy_from_slice(&self.0[self.1..self.1 + n]);
+                self.1 += n;
+                Ok(n)
+            }
+        }
+        let mut samples = vec![100i16; SAMPLE_RATE * 3];
+        samples[SAMPLE_RATE * 3 / 2] = i16::MIN;
+        let bytes = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
 
-        assert_eq!(data.amplitudes.len(), 5);
-        assert_eq!(data.samples_per_second, 10);
-        assert_eq!(data.duration, 0.5);
+        let peaks = read_peaks(Pieces(bytes, 0), 150).unwrap();
+        assert_eq!(peaks.len(), 450);
+        assert_eq!(peaks[225], 32768);
+        assert!(peaks.iter().enumerate().all(|(i, &p)| i == 225 || p == 100));
+        assert_eq!(normalize(&peaks)[225], 255);
+        assert_eq!(normalize(&[0, 0]), vec![0, 0]);
     }
 }

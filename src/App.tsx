@@ -18,7 +18,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke } from "@tauri-apps/api/core";
 import { TopBar } from "./components/TopBar";
 import { VideoPlayer } from "./components/VideoPlayer";
-import { Timeline } from "./components/Timeline";
+import { Timeline, type TimelineHandle } from "./components/Timeline";
 import { ClipsPanel } from "./components/ClipsPanel";
 import { AIToolsPanel } from "./components/AIToolsPanel";
 import { TranscriptEditor } from "./components/TranscriptEditor";
@@ -27,28 +27,42 @@ import { TranscriptionProgressModal } from "./components/TranscriptionProgressMo
 import { CrashRecoveryDialog } from "./components/CrashRecoveryDialog";
 import { NewProjectDialog } from "./components/NewProjectDialog";
 import { Toaster } from "./components/ui/toaster";
-import { getVideoMetadata, extractFrame, base64ToDataUrl } from "./services";
+import { getVideoMetadata, extractFrame, base64ToDataUrl, generateWaveformAsync } from "./services";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { useTauriEvent } from "./hooks/useTauriEvent";
+import { useScrub } from "./hooks/useScrub";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { useProjectAutosave } from "./hooks/useProjectAutosave";
 import { useTranscriptStore } from "./store/transcriptStore";
-import { useTemporalStore } from "./hooks/useTemporalStore";
 import { getLastProjectPath, setLastProjectPath } from "./store/storePersistence";
 import { useRecentProjectsStore } from "./hooks/useRecentProjects";
 import { saveProjectDialog, writeProjectFile, openProjectDialog } from "./utils/fileDialog";
-import { getKeptRanges, getRemovedRanges, getTranscriptCuts, toEditedTime } from "./utils/edit-ranges";
+import {
+  applyAdjustments,
+  applyRemoval,
+  getKeptRanges,
+  getRemovedRanges,
+  getTranscriptCuts,
+  getUserCuts,
+  toEditedTime,
+  toSourceTime,
+  totalSeconds,
+  type TimeRange,
+} from "./utils/edit-ranges";
 import { createVideoClip } from "./models/VideoClip";
-import type { VideoClip, Segment } from "./types";
+import type { VideoClip } from "./types";
 import type { TranscriptionWord } from "./types/transcript";
 import type { WaveformData } from "./types/video-metadata";
 import type { ProjectFile } from "./types/project-file";
-import type { DetectionSettings } from "./services/analysis-service";
+import { calculateStatistics, type DetectionSettings } from "./services/analysis-service";
+import { DEFAULT_EXPORT_OPTIONS } from "./types/export-settings";
 
 // Default zoom level (pixels per second)
 const DEFAULT_ZOOM = 50;
-const MIN_ZOOM = 10;
-const MAX_ZOOM = 500;
+/** Detail of the waveform. Enough to see single syllables when zoomed in. */
+const WAVEFORM_PEAKS_PER_SECOND = 200;
+/** Shown for a video without audio */
+const NO_WAVEFORM: WaveformData = { peaks: [], samples_per_second: WAVEFORM_PEAKS_PER_SECOND };
 
 // Working file name
 const WORKING_VIDEO = "timeline_proxy.mp4";
@@ -104,6 +118,8 @@ function App() {
   const editedVideosRef = useRef<string[] | null>(null);
   // Videos the running analysis was started for
   const analyzedVideosRef = useRef<string[]>([]);
+  // Switches for detected items and sound
+  const [exportOptions, setExportOptions] = useState(DEFAULT_EXPORT_OPTIONS);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingProgress, _setProcessingProgress] = useState(0);
   const [processingStage, _setProcessingStage] = useState("");
@@ -135,12 +151,11 @@ function App() {
   const deletedWordIds = useTranscriptStore((state) => state.deletedWordIds);
   const transcriptWords = useTranscriptStore((state) => state.words);
   const transcriptStore = useTranscriptStore();
+  const timelineEdits = useTranscriptStore((state) => state.timelineEdits);
+  const { addCut, deleteCut, changeCut, restoreWords, restoreTimelineEdits } = transcriptStore;
 
   // Recent projects store
   const recentProjectsStore = useRecentProjectsStore();
-
-  // Temporal store for undo/redo history
-  const temporalStore = useTemporalStore();
 
   // Ref for triggerAutosave to avoid dependency issues
   const triggerAutosaveRef = useRef<(() => void) | null>(null);
@@ -150,6 +165,7 @@ function App() {
     state: analysis,
     analyzeVideo,
     toggleSegment,
+    setFillersRemoved,
     restore: restoreAnalysis,
     reset: resetAnalysis,
   } = useAnalysis({
@@ -202,12 +218,9 @@ function App() {
       analysis: analysis.statistics
         ? { segments: analysis.segments, duration: analysis.statistics.original_duration }
         : undefined,
+      timelineEdits,
       editedVideos: editedVideosRef.current ?? undefined,
-      history: {
-        pastStates: temporalStore.pastStates,
-        futureStates: temporalStore.futureStates,
-        limit: 50,
-      },
+      exportOptions,
       exportSettings: {
         resolution: "1080p",
         quality: "high",
@@ -216,7 +229,7 @@ function App() {
         outputPath: "",
       },
     };
-  }, [projectName, clips, workingVideoTranscript, deletedWordIds, transcriptStore, temporalStore, analysis]);
+  }, [projectName, clips, workingVideoTranscript, deletedWordIds, transcriptStore, analysis, timelineEdits, exportOptions]);
 
   // Autosave hook
   const { triggerAutosave, markManualSave } = useProjectAutosave({
@@ -260,6 +273,14 @@ function App() {
       setTimeout(() => triggerAutosave(), 100);
     }
   }, [deletedWordIds, triggerAutosave]);
+
+  // Autosave when a cut is added or changed on the timeline
+  const savedEditsRef = useRef(timelineEdits);
+  useEffect(() => {
+    if (savedEditsRef.current === timelineEdits) return;
+    savedEditsRef.current = timelineEdits;
+    if (!isLoadingProjectRef.current) triggerAutosave();
+  }, [timelineEdits, triggerAutosave]);
 
   // Initialize working directory on mount
   useEffect(() => {
@@ -318,6 +339,22 @@ function App() {
   useTauriEvent<WaveformData>("waveform-ready", {
     onEvent: setWaveform,
   });
+  useTauriEvent<string>("waveform-error", {
+    onEvent: (error) => {
+      console.error("[App] Waveform error:", error);
+      setWaveform(NO_WAVEFORM);
+    },
+  });
+
+  // Draw the waveform of every new working video
+  useEffect(() => {
+    if (!_workingVideoPath || !workingVideoSrc) return;
+    setWaveform(undefined);
+    generateWaveformAsync(_workingVideoPath, WAVEFORM_PEAKS_PER_SECOND).catch((error) => {
+      console.error("[App] Failed to read the waveform:", error);
+      setWaveform(NO_WAVEFORM);
+    });
+  }, [_workingVideoPath, workingVideoSrc]);
 
   // Listen for video stitch progress
   useTauriEvent<{
@@ -564,32 +601,88 @@ function App() {
   const duration = workingVideoReady ? workingDuration : 0;
 
   // Create segments from deleted transcript words
-  const transcriptCuts = useMemo(
+  const wordCuts = useMemo(
     () => getTranscriptCuts(transcriptWords, deletedWordIds),
     [transcriptWords, deletedWordIds]
   );
+  const transcriptCuts = useMemo(
+    () => applyAdjustments(wordCuts, timelineEdits.adjustments),
+    [wordCuts, timelineEdits]
+  );
+  const userCuts = useMemo(() => getUserCuts(timelineEdits.cuts), [timelineEdits]);
+
+  // Detected segments, all kept while "Remove detected items" is off
+  const detectedSegments = useMemo(
+    () =>
+      applyRemoval(
+        applyAdjustments(analysis.segments, timelineEdits.adjustments),
+        exportOptions.removeDetected
+      ),
+    [analysis.segments, timelineEdits, exportOptions.removeDetected]
+  );
+  const allCuts = useMemo(
+    () => [...detectedSegments, ...transcriptCuts, ...userCuts],
+    [detectedSegments, transcriptCuts, userCuts]
+  );
+  const statistics = useMemo(
+    () =>
+      analysis.statistics &&
+      calculateStatistics(allCuts, analysis.statistics.original_duration),
+    [allCuts, analysis.statistics]
+  );
+  // A click on a detected segment has no effect while none of them are removed
+  const handleSegmentToggle = useCallback((segmentId: string) => {
+    if (exportOptions.removeDetected) toggleSegment(segmentId);
+  }, [exportOptions.removeDetected, toggleSegment]);
+
+  // On the timeline, a click also deletes the user's own cuts and brings words back
+  const handleTimelineToggle = useCallback((id: string) => {
+    const words = wordCuts.find((cut) => cut.id === id);
+    if (words) {
+      restoreWords(
+        transcriptWords
+          .filter((word) => word.startTime >= words.startTime && word.endTime <= words.endTime)
+          .map((word) => word.id)
+      );
+    } else if (userCuts.some((cut) => cut.id === id)) {
+      deleteCut(id);
+    } else {
+      handleSegmentToggle(id);
+    }
+  }, [userCuts, wordCuts, transcriptWords, deleteCut, restoreWords, handleSegmentToggle]);
+  const handleCutAdd = useCallback((range: TimeRange) => {
+    // The cut belongs to these videos, like a transcript or an analysis
+    editedVideosRef.current ??= workingVideos;
+    addCut(range);
+  }, [workingVideos, addCut]);
+  const handleCutChange = useCallback((id: string, range: TimeRange) => {
+    const original = [...analysis.segments, ...wordCuts, ...userCuts].find((cut) => cut.id === id);
+    if (original) changeCut(original, range);
+  }, [analysis.segments, wordCuts, userCuts, changeCut]);
 
   // What is cut and what is kept. Playback, timeline and export all use these.
   const removedSegments = useMemo(
-    () => getRemovedRanges([...analysis.segments, ...transcriptCuts], duration),
-    [analysis.segments, transcriptCuts, duration]
+    () => getRemovedRanges(allCuts, duration),
+    [allCuts, duration]
   );
+  // When the cuts change, a paused video stays at the same picture. While it plays,
+  // the player reports its new time by itself.
+  const [timedSegments, setTimedSegments] = useState(removedSegments);
+  if (timedSegments !== removedSegments) {
+    setTimedSegments(removedSegments);
+    if (!isPlaying) {
+      setCurrentTime(toEditedTime(toSourceTime(currentTime, timedSegments), removedSegments));
+    }
+  }
   const keptRanges = useMemo(
     () => getKeptRanges(removedSegments, duration),
     [removedSegments, duration]
   );
 
-  // Kept parts with the detected segments and transcript cuts drawn on top
-  const timelineSegments = useMemo(() => {
-    const content: Segment[] = keptRanges.map(({ start, end }) => ({
-      id: `active-${start}-${end}`,
-      type: "content",
-      startTime: start,
-      endTime: end,
-      isActive: true,
-    }));
-    return duration > 0 ? [...content, ...analysis.segments, ...transcriptCuts] : [];
-  }, [keptRanges, analysis.segments, transcriptCuts, duration]);
+  const timelineSegments = useMemo(
+    () => (duration > 0 ? allCuts : []),
+    [allCuts, duration]
+  );
 
   const handleAnalyze = useCallback((videoPath: string, clipId: string, settings: DetectionSettings) => {
     analyzedVideosRef.current = clipPaths;
@@ -602,20 +695,23 @@ function App() {
     setWorkingVideoTranscript([]);
     setWorkingVideoTranscribed(false);
     setTranscript([], []);
+    restoreTimelineEdits();
     resetAnalysis();
-  }, [setTranscript, resetAnalysis]);
+  }, [setTranscript, restoreTimelineEdits, resetAnalysis]);
 
-  // Load the analysis of a saved project
+  // Load the analysis and switches of a saved project
   const restoreProjectAnalysis = useCallback((projectData: ProjectFile) => {
     editedVideosRef.current =
       projectData.editedVideos ??
       [...projectData.clips].sort((a, b) => a.order - b.order).map((clip) => clip.filePath);
+    setExportOptions({ ...DEFAULT_EXPORT_OPTIONS, ...projectData.exportOptions });
+    restoreTimelineEdits(projectData.timelineEdits);
     if (projectData.analysis) {
       restoreAnalysis(projectData.analysis.segments, projectData.analysis.duration);
     } else {
       resetAnalysis();
     }
-  }, [restoreAnalysis, resetAnalysis]);
+  }, [restoreAnalysis, resetAnalysis, restoreTimelineEdits]);
 
   // Handle clip selection
   const handleClipSelect = useCallback((clipId: string) => {
@@ -845,16 +941,10 @@ function App() {
   );
 
   // Convert effective time to original time (for scrubber display)
-  const convertToOriginalTime = useCallback((effectiveTime: number): number => {
-    let addedOffset = 0;
-    for (const seg of removedSegments) {
-      if (effectiveTime + addedOffset < seg.start) {
-        break;
-      }
-      addedOffset += seg.end - seg.start;
-    }
-    return effectiveTime + addedOffset;
-  }, [removedSegments]);
+  const convertToOriginalTime = useCallback(
+    (effectiveTime: number): number => toSourceTime(effectiveTime, removedSegments),
+    [removedSegments]
+  );
 
   // Handle seek
   const handleSeek = useCallback((time: number) => {
@@ -872,6 +962,19 @@ function App() {
     setIsPlaying(playing);
   }, []);
 
+  const { handleScrubStart, handleScrubEnd } = useScrub(
+    isPlaying,
+    setIsPlaying,
+    currentTime,
+    totalSeconds(keptRanges)
+  );
+
+  // Moves the playhead smoothly without rendering the app for every picture
+  const timelineRef = useRef<TimelineHandle>(null);
+  const handleFrame = useCallback((sourceTime: number) => {
+    timelineRef.current?.showTime(sourceTime);
+  }, []);
+
   // Handle speed change
   const handleSpeedChange = useCallback((speed: 0.5 | 1.0 | 1.5 | 2.0) => {
     setPlaybackSpeed(speed);
@@ -880,11 +983,6 @@ function App() {
   // Handle time update from video player
   const handleTimeUpdate = useCallback((time: number) => {
     setCurrentTime(time);
-  }, []);
-
-  // Handle zoom change
-  const handleZoomChange = useCallback((newZoom: number) => {
-    setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newZoom)));
   }, []);
 
   // Handle import video button click
@@ -926,6 +1024,7 @@ function App() {
     setCurrentTime(0);
     setIsPlaying(false);
     clearEdits();
+    setExportOptions(DEFAULT_EXPORT_OPTIONS);
     setNewProjectOpen(false);
   }, [clearEdits]);
 
@@ -957,12 +1056,9 @@ function App() {
         analysis: analysis.statistics
           ? { segments: analysis.segments, duration: analysis.statistics.original_duration }
           : undefined,
+        timelineEdits,
         editedVideos: editedVideosRef.current ?? undefined,
-        history: {
-          pastStates: temporalStore.pastStates,
-          futureStates: temporalStore.futureStates,
-          limit: 50,
-        },
+        exportOptions,
         exportSettings: {
           resolution: "1080p",
           quality: "high",
@@ -1000,7 +1096,7 @@ function App() {
     } catch (error) {
       console.error("Failed to save project:", error);
     }
-  }, [projectName, projectPath, clips, workingVideoTranscript, transcriptStore, temporalStore, recentProjectsStore, markManualSave, analysis]);
+  }, [projectName, projectPath, clips, workingVideoTranscript, transcriptStore, recentProjectsStore, markManualSave, analysis, timelineEdits, exportOptions]);
 
   const handleOpenProject = useCallback(async (filePath: string) => {
     try {
@@ -1119,6 +1215,7 @@ function App() {
         onOpenRecentProject={handleOpenProject}
         videoPath={workingVideoReady ? _workingVideoPath ?? "" : ""}
         keptRanges={keptRanges}
+        keepOriginalAudio={exportOptions.keepOriginalAudio}
         videoResolution={activeClip ? `${activeClip.resolutionWidth}x${activeClip.resolutionHeight}` : "1080p"}
       />
 
@@ -1131,6 +1228,7 @@ function App() {
               <TranscriptEditor
                 onSwitchToClips={handleSwitchToClips}
                 currentTime={currentTime}
+                isPlaying={isPlaying}
                 onSeek={handleTranscriptSeek}
                 removedSegments={removedSegments}
               />
@@ -1161,6 +1259,7 @@ function App() {
                 playbackSpeed={playbackSpeed}
                 removedSegments={removedSegments}
                 onTimeUpdate={handleTimeUpdate}
+                onFrame={handleFrame}
                 onPlayPause={handlePlayPause}
                 onSeek={handleSeek}
                 onSpeedChange={handleSpeedChange}
@@ -1239,12 +1338,15 @@ function App() {
             isAnalyzing={analysis.isAnalyzing}
             progress={analysis.progress}
             stage={analysis.stage}
-            segments={analysis.segments}
-            statistics={analysis.statistics}
+            segments={detectedSegments}
+            statistics={statistics}
             error={analysis.error}
             onAnalyze={handleAnalyze}
-            onSegmentToggle={toggleSegment}
+            onSegmentToggle={handleSegmentToggle}
+            onFillersRemovedChange={setFillersRemoved}
             onReset={resetAnalysis}
+            exportOptions={exportOptions}
+            onExportOptionsChange={setExportOptions}
             isVisible={rightPanelVisible}
           />
         )}
@@ -1252,16 +1354,19 @@ function App() {
 
       {/* Bottom - Timeline */}
       <Timeline
+        ref={timelineRef}
         duration={duration}
         currentTime={convertToOriginalTime(currentTime)}
         waveform={waveform}
         segments={timelineSegments}
         zoom={zoom}
         onSeek={handleTranscriptSeek}
-        onSegmentToggle={toggleSegment}
-        onZoomChange={handleZoomChange}
-        clipBoundaries={[]} // No clip boundaries - single continuous video
-        activeClipId={null}
+        onScrubStart={handleScrubStart}
+        onScrubEnd={handleScrubEnd}
+        onSegmentToggle={handleTimelineToggle}
+        onCutAdd={handleCutAdd}
+        onCutChange={handleCutChange}
+        onZoomChange={setZoom}
       />
 
       {/* Settings Dialog */}

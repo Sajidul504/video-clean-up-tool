@@ -11,6 +11,7 @@ npm run tauri:dev          # Run Tauri in dev mode (frontend + Rust backend with
 # Building
 npm run build              # Build frontend for production
 npm run tauri:build        # Build full Tauri application for distribution
+npm run tauri:installer    # Windows installer for other PCs: FFmpeg included, any AVX2 processor
 
 # Testing
 npm run test               # Run Jest tests once
@@ -24,6 +25,12 @@ npm run lint               # Run TypeScript type checking (tsc --noEmit)
 cd src-tauri && cargo test          # Run Rust unit tests
 cd src-tauri && cargo clippy        # Rust linter
 ```
+
+### Graphics card support
+
+Whisper runs on the graphics card through Vulkan when the crate is built with the `gpu` feature. `src-tauri/tauri.windows.conf.json` turns it on for `npm run tauri:dev` and `npm run tauri:build` on Windows. Plain `cargo test` builds without it. `services/gpu.rs` chooses the card and falls back to the processor.
+
+Building with it needs the [Vulkan SDK](https://vulkan.lunarg.com/) 1.4.335 (`VULKAN_SDK`; 1.4.370 refuses the shaders of whisper.cpp 1.8.3), and on Windows a short build path: its nested CMake project goes over the 260 character limit otherwise. Set `target-dir`, `CMAKE_GENERATOR = 'Ninja'` and `CMAKE_PROGRAM_PATH` in `src-tauri/.cargo/config.toml`.
 
 **Running a single test:** Append the test name pattern: `npm test -- --testNamePattern="useTauriCommand"`
 
@@ -64,7 +71,7 @@ Commands are registered in `src-tauri/src/lib.rs` and defined in `src-tauri/src/
 |---------|---------|---------|
 | `get_video_metadata` | Extract video info | Sync (fast) |
 | `extract_frame` | Single thumbnail | Sync (fast) |
-| `generate_waveform` | Audio waveform | Sync or async variant |
+| `generate_waveform_async` | Audio waveform for the timeline | Async + `waveform-ready` event |
 | `stitch_videos` | Combine clips | Async + progress events |
 | `analyze_video_full` | Full ML analysis | Async + progress events |
 | `detect_fillers_async` | Filler word detection | Async + completion event |
@@ -97,9 +104,12 @@ import { useTauriCommand } from "@hooks";   // src/hooks/
 
 1. User imports video → `import_video` command → validates MP4, extracts metadata
 2. User triggers analysis → `analyze_video_full` spawns thread → emits `analysis-progress` events
-3. ML detection runs (silence + filler words) → emits `analysis-complete` with `TimelineSegment[]`
-4. Timeline renders segments using Canvas for performance (can handle thousands of segments)
+3. ML detection runs (silence + filler words; of a silence only the part over the set length) → emits `analysis-complete` with `TimelineSegment[]`
+4. Timeline draws the ruler and waveform on a canvas (`src/utils/timeline-drawing.ts`), only for the visible part. Pressing it moves the playhead; the video stays paused or goes on playing as it was (`src/hooks/useScrub.ts`)
 5. User toggles segments → updates `isActive` flag (non-destructive)
+   - Cuts the user adds, moves or resizes on the timeline are `timelineEdits` in the transcript store. There they share undo/redo, and they are saved in the project file. Detected segments keep their original times; `applyAdjustments` puts the new ones on top.
+   - `src/utils/filler-groups.ts` groups fillers by kind ("um, uh", "like", ...). A kind can be switched off as a whole, and that choice is kept for later analyses.
+   - `src/utils/segment-colors.ts` has the one colour of each type of removal
 6. Export → `stitch_videos` removes inactive segments, encodes to target resolution
 
 ## Key Types

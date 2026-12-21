@@ -102,21 +102,28 @@ pub struct StitchResult {
 /// # Arguments
 /// * `input_path` - Path to input video
 /// * `output_path` - Path for normalized output
+/// * `on_progress` - Receives the percentage done
 ///
 /// # Returns
 /// Ok(()) on success, Err(String) on failure
-pub fn normalize_video(input_path: &str, output_path: &str) -> Result<(), String> {
+pub fn normalize_video(
+    input_path: &str,
+    output_path: &str,
+    on_progress: &dyn Fn(u8),
+) -> Result<(), String> {
     if !Path::new(input_path).exists() {
         return Err(format!("Input video not found: {}", input_path));
     }
 
     // FFmpeg command to normalize video
+    let duration = get_video_duration(input_path)?;
     let mut cmd = super::hidden_command("ffmpeg");
+    cmd.args(PROGRESS_ARGS);
     cmd.arg("-i").arg(input_path);
 
     // A clip without sound gets a silent track. Otherwise joining the clips would
     // move the sound of every later clip forward.
-    let audio = if original_export::probe(input_path)?.has_audio {
+    let audio = if original_export::probe(input_path)?.audio.is_some() {
         "0:a:0"
     } else {
         cmd.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest"]);
@@ -149,15 +156,9 @@ pub fn normalize_video(input_path: &str, output_path: &str) -> Result<(), String
     cmd.arg(output_path);
     cmd.arg("-y"); // Overwrite
 
-    let output = cmd.output()
-        .map_err(|e| format!("Failed to execute FFmpeg normalize: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("FFmpeg normalize failed: {}", stderr));
-    }
-
-    Ok(())
+    run_with_progress(cmd, duration, output_path, &AtomicBool::new(false), &|percent, _| {
+        on_progress(percent)
+    })
 }
 
 /// Stitch multiple video files together into a single video
@@ -165,10 +166,15 @@ pub fn normalize_video(input_path: &str, output_path: &str) -> Result<(), String
 /// # Arguments
 /// * `video_paths` - Ordered list of video file paths to stitch
 /// * `config` - Configuration for output
+/// * `on_progress` - Receives the percentage done of the whole task
 ///
 /// # Returns
 /// Ok(()) on success, Err(String) on failure
-pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<StitchResult, String> {
+pub fn stitch_videos(
+    video_paths: &[String],
+    config: &StitchConfig,
+    on_progress: &dyn Fn(u8),
+) -> Result<StitchResult, String> {
     if video_paths.is_empty() {
         return Err("No videos to stitch".to_string());
     }
@@ -179,7 +185,7 @@ pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<St
     if video_paths.len() == 1 {
         // Single video - normalize (or copy based on config)
         if config.normalize {
-            normalize_video(&video_paths[0], &config.output_path)?;
+            normalize_video(&video_paths[0], &config.output_path, on_progress)?;
         } else {
             copy_video(&video_paths[0], &config.output_path)?;
         }
@@ -187,18 +193,23 @@ pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<St
     }
 
     // If normalizing, first normalize all clips
+    let joining_from = if config.normalize { NORMALIZE_SHARE } else { 0 };
     let paths_to_stitch = if config.normalize {
-        let normalized_paths = normalize_all_videos(video_paths)?;
-        normalized_paths
+        normalize_all_videos(video_paths, &|percent| on_progress(scale(percent, 0, NORMALIZE_SHARE)))?
     } else {
         video_paths.to_vec()
     };
+    let mut duration = 0.0;
+    for path in &paths_to_stitch {
+        duration += get_video_duration(path)?;
+    }
 
     // Create concat file for FFmpeg
     let concat_file = create_concat_file(&paths_to_stitch)?;
 
     // Build FFmpeg command for concat
     let mut cmd = super::hidden_command("ffmpeg");
+    cmd.args(PROGRESS_ARGS);
     cmd.arg("-f").arg("concat");
     cmd.arg("-safe").arg("0");
     cmd.arg("-i").arg(&concat_file);
@@ -222,13 +233,9 @@ pub fn stitch_videos(video_paths: &[String], config: &StitchConfig) -> Result<St
     cmd.arg(&config.output_path);
     cmd.arg("-y");
 
-    let output = cmd.output()
-        .map_err(|e| format!("Failed to execute FFmpeg: {}", e))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("FFmpeg stitching failed: {}", stderr));
-    }
+    run_with_progress(cmd, duration, &config.output_path, &AtomicBool::new(false), &|percent, _| {
+        on_progress(scale(percent, joining_from, 100))
+    })?;
 
     let result = finish_working_media(config, video_paths, &paths_to_stitch);
 
@@ -260,11 +267,30 @@ fn finish_working_media(
     Ok(StitchResult { sources, ..get_result(&config.output_path)? })
 }
 
+/// Part of the work, in percent, that converting the clips takes. The rest is joining them.
+const NORMALIZE_SHARE: u8 = 70;
+
+/// Place the percentage done of one step on the part of the task from `from` to `to`
+fn scale(percent: u8, from: u8, to: u8) -> u8 {
+    (from as f64 + (to - from) as f64 * percent.min(100) as f64 / 100.0) as u8
+}
+
 /// Normalize all videos to a temporary directory
-fn normalize_all_videos(video_paths: &[String]) -> Result<Vec<String>, String> {
+fn normalize_all_videos(
+    video_paths: &[String],
+    on_progress: &dyn Fn(u8),
+) -> Result<Vec<String>, String> {
     let temp_dir = std::env::temp_dir().join("video_editor_norm");
     fs::create_dir_all(&temp_dir)
         .map_err(|e| format!("Failed to create temp dir: {}", e))?;
+
+    // Long clips take a larger part of the time.
+    let mut durations = Vec::new();
+    for path in video_paths {
+        durations.push(get_video_duration(path)?);
+    }
+    let total: f64 = durations.iter().sum::<f64>().max(0.001);
+    let share = |clips: usize| (durations[..clips].iter().sum::<f64>() / total * 100.0) as u8;
 
     let mut normalized_paths = Vec::new();
     for (i, input_path) in video_paths.iter().enumerate() {
@@ -273,7 +299,9 @@ fn normalize_all_videos(video_paths: &[String]) -> Result<Vec<String>, String> {
             .ok_or("Invalid temp path")?
             .to_string();
 
-        normalize_video(input_path, &output_str)?;
+        normalize_video(input_path, &output_str, &|percent| {
+            on_progress(scale(percent, share(i), share(i + 1)))
+        })?;
         normalized_paths.push(output_str);
     }
 
@@ -409,6 +437,7 @@ const MAX_INLINE_GRAPH: usize = 24_000;
 /// * `output_path` - Path for the final exported video
 /// * `resolution` - Optional target resolution (width, height)
 /// * `quality` - Quality preset ("low", "medium", or "high")
+/// * `keep_original_audio` - Keep the channels and sample rate of the original sound
 /// * `cancel_flag` - Arc<AtomicBool> for cancellation support
 /// * `on_progress` - Receives progress while encoding
 ///
@@ -419,6 +448,7 @@ pub fn export_video_from_segments(
     output_path: String,
     resolution: Option<(u32, u32)>,
     quality: Option<String>,
+    keep_original_audio: bool,
     cancel_flag: Arc<AtomicBool>,
     on_progress: &dyn Fn(crate::models::ExportProgress),
 ) -> Result<StitchResult, String> {
@@ -443,7 +473,12 @@ pub fn export_video_from_segments(
             None => originals.push(segment),
         }
     }
-    let plan = original_export::plan_export(&originals, resolution, original_export::probe)?;
+    let plan = original_export::plan_export(
+        &originals,
+        resolution,
+        keep_original_audio,
+        original_export::probe,
+    )?;
 
     // FFmpeg would destroy an original by writing to it while reading from it.
     if let Ok(output) = fs::canonicalize(&output_path) {
@@ -456,7 +491,7 @@ pub fn export_video_from_segments(
 
     // Build FFmpeg command with progress output
     let mut cmd = super::hidden_command("ffmpeg");
-    cmd.args(["-v", "error", "-nostats", "-progress", "-"]);
+    cmd.args(PROGRESS_ARGS);
     for input in &plan.inputs {
         cmd.arg("-i").arg(input);
     }
@@ -475,12 +510,12 @@ pub fn export_video_from_segments(
        .args(["-preset", preset])
        .args(["-crf", &crf.to_string()])
        .args(["-c:a", "aac"])
-       .args(["-b:a", "192k"])
+       .arg("-b:a").arg(format!("{}k", plan.audio.kbps))
        .args(["-movflags", "+faststart"])
        .arg("-y")
        .arg(&output_path);
 
-    let result = run_export(cmd, plan.duration, &output_path, &cancel_flag, &|progress, eta| {
+    let result = run_with_progress(cmd, plan.duration, &output_path, &cancel_flag, &|progress, eta| {
         on_progress(models::ExportProgress {
             stage: "encoding".to_string(),
             progress,
@@ -498,8 +533,13 @@ pub fn export_video_from_segments(
     get_result(&output_path)
 }
 
+/// Make FFmpeg report progress for `run_with_progress`, and nothing else but errors
+const PROGRESS_ARGS: [&str; 5] = ["-v", "error", "-nostats", "-progress", "-"];
+
 /// Run FFmpeg, reporting percent done and seconds left, until it ends or is cancelled
-fn run_export(
+///
+/// The command must start with `PROGRESS_ARGS`.
+fn run_with_progress(
     mut cmd: std::process::Command,
     total_duration: f64,
     output_path: &str,
@@ -544,7 +584,7 @@ fn run_export(
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("FFmpeg export failed: {}", stderr));
+        return Err(format!("FFmpeg failed: {}", stderr));
     }
     Ok(())
 }
@@ -571,13 +611,19 @@ pub fn stitch_videos_async(
     app: tauri::AppHandle,
 ) {
     thread::spawn(move || {
-        // Emit start event
-        let _ = app.emit("stitch-progress", StitchProgress {
-            stage: "Starting".to_string(),
-            progress: 0,
-        });
+        let shown = std::cell::Cell::new(None);
+        let on_progress = |progress: u8| {
+            // FFmpeg reports twice a second, mostly with the same percentage.
+            if shown.replace(Some(progress)) != Some(progress) {
+                let _ = app.emit("stitch-progress", StitchProgress {
+                    stage: "Preparing video".to_string(),
+                    progress,
+                });
+            }
+        };
+        on_progress(0);
 
-        match stitch_videos(&video_paths, &config) {
+        match stitch_videos(&video_paths, &config, &on_progress) {
             Ok(result) => {
                 let _ = app.emit("stitch-complete", result);
             }
@@ -619,8 +665,45 @@ mod tests {
     fn test_stitch_videos_empty_list() {
         let videos: Vec<String> = vec![];
         let config = StitchConfig::default();
-        let result = stitch_videos(&videos, &config);
+        let result = stitch_videos(&videos, &config, &|_| {});
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn progress_covers_converting_and_joining() {
+        if super::super::hidden_command("ffmpeg").arg("-version").output().is_err() {
+            eprintln!("Skipped: FFmpeg is not installed");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("cutclean_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        // The second clip has no sound and is three times as long.
+        let clips: Vec<String> = [("1", true), ("3", false)]
+            .iter()
+            .map(|(seconds, sound)| {
+                let path = dir.join(format!("{}.mp4", seconds)).to_string_lossy().into_owned();
+                let mut cmd = super::super::hidden_command("ffmpeg");
+                cmd.args(["-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30"]);
+                if *sound {
+                    cmd.args(["-f", "lavfi", "-i", "sine"]);
+                }
+                assert!(cmd.args(["-t", seconds, &path]).status().unwrap().success());
+                path
+            })
+            .collect();
+
+        let seen = std::cell::RefCell::new(Vec::new());
+        let config = StitchConfig::proxy(dir.join("out.mp4").to_string_lossy().into_owned());
+        let result = stitch_videos(&clips, &config, &|percent| seen.borrow_mut().push(percent));
+        let _ = fs::remove_dir_all(&dir);
+
+        assert!((result.unwrap().duration - 4.0).abs() < 0.2);
+        let seen = seen.into_inner();
+        assert!(seen.is_sorted(), "{:?}", seen);
+        // A quarter of the conversion after the first clip
+        assert!(seen.iter().any(|p| (15..=18).contains(p)), "{:?}", seen);
+        assert!(seen.iter().any(|p| (65..=70).contains(p)), "{:?}", seen);
+        assert!(*seen.last().unwrap() >= 95, "{:?}", seen);
     }
 
     #[test]

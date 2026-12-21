@@ -14,6 +14,7 @@ import {
   calculateStatistics,
 } from "../services/analysis-service";
 import type { Segment } from "../types/segment";
+import { fillerGroup, loadKeptFillers, saveKeptFiller } from "../utils/filler-groups";
 import type { AnalysisStatistics, DetectionSettings } from "../services/analysis-service";
 
 export interface AnalysisProgress {
@@ -36,6 +37,8 @@ export interface UseAnalysisResult {
   analyzeVideo: (videoPath: string, clipId: string, settings?: DetectionSettings) => Promise<void>;
   /** Switch a detected segment between removed and kept */
   toggleSegment: (segmentId: string) => void;
+  /** Remove or keep all filler words of one kind, also in later analyses */
+  setFillersRemoved: (group: string, removed: boolean) => void;
   /** Load the segments of a saved project */
   restore: (segments: Segment[], duration: number) => void;
   reset: () => void;
@@ -96,7 +99,10 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
     onEvent: (data) => {
       if (data.clip_id !== runningClipRef.current) return;
       runningClipRef.current = null;
-      const frontendSegments = data.segments.map(backendSegmentToFrontend);
+      const keptFillers = loadKeptFillers();
+      const frontendSegments = data.segments
+        .map(backendSegmentToFrontend)
+        .map((s) => (keptFillers.includes(fillerGroup(s) ?? "") ? { ...s, isActive: true } : s));
       setSegments(frontendSegments);
       setDuration(data.statistics.original_duration);
       setIsAnalyzing(false);
@@ -155,6 +161,17 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
     );
   }, []);
 
+  const setFillersRemoved = useCallback((group: string, removed: boolean) => {
+    saveKeptFiller(group, !removed);
+    setSegments((prev) =>
+      prev.map((s) =>
+        fillerGroup(s) === group && s.isActive === removed
+          ? { ...s, isActive: !removed, manuallyEdited: true }
+          : s
+      )
+    );
+  }, []);
+
   const restore = useCallback((savedSegments: Segment[], savedDuration: number) => {
     runningClipRef.current = null;
     setIsAnalyzing(false);
@@ -185,6 +202,7 @@ export function useAnalysis(options?: UseAnalysisOptions): UseAnalysisResult {
     },
     analyzeVideo,
     toggleSegment,
+    setFillersRemoved,
     restore,
     reset,
   };

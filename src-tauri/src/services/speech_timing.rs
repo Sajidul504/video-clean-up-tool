@@ -117,28 +117,74 @@ fn pause_near(loudness: &Loudness, around: f64, before: f64, after: f64) -> Opti
     best
 }
 
-/// Edges of a hesitation sound that stands on its own between two pauses
-fn isolated_sound(
+/// Edges of a hesitation sound.
+///
+/// Whisper's end time for an "um" falls inside its sound: near its end with the Small
+/// model, near its start with Large. The end of the word before can be early. So the
+/// sound at the end time is the "um", not the longest one since the word before.
+/// `next_end` is the end of the next word.
+///
+/// The edges leave some room around the sound, so that nothing of it stays audible.
+fn hesitation_sound(
     loudness: &Loudness,
     runs: &[(usize, usize)],
     word: &RoughWord,
+    next_end: Option<f64>,
 ) -> Option<(f64, f64)> {
-    let (from, to) = (step(word.earliest - 0.06), step(word.end + 0.15));
-    let (index, run) = runs
-        .iter()
-        .enumerate()
-        .map(|(i, &run)| (i, run, run.1.min(to).saturating_sub(run.0.max(from))))
-        .filter(|(_, run, inside)| {
-            let len = run.1 - run.0;
-            (10..=180).contains(&len) && *inside * 4 >= len * 3
-        })
-        .max_by_key(|(_, _, inside)| *inside)
-        .map(|(i, run, _)| (i, run))?;
+    /// The end time can miss the sound by this much
+    const MAX_DISTANCE: usize = 15;
+    /// Room before and after the sound where there is a pause
+    const ROOM: (usize, usize) = (8, 12);
+    /// Room where another word follows without a pause
+    const JOINED_ROOM: usize = 2;
+    /// A shorter sound is only the beginning of an "um"
+    const MIN_LENGTH: usize = 16;
+    let (earliest, end) = (step(word.earliest), step(word.end));
+    let next_end = next_end.map(step);
+    let distance = |run: &(usize, usize)| run.0.saturating_sub(end).max(end.saturating_sub(run.1));
+
+    let mut index = (0..runs.len()).min_by_key(|&i| distance(&runs[i]))?;
+    if distance(&runs[index]) > MAX_DISTANCE {
+        return None;
+    }
+
+    // A late end time already reaches into the next word. Then a sound that stands on
+    // its own between the two words is the hesitation.
+    let (from, to) = runs[index];
+    let is_next_word = next_end.is_none_or(|next| (from..=to).contains(&next));
+    if index > 0 && is_next_word && end < from + 12 {
+        let before = runs[index - 1];
+        if before.0 > earliest + 15 && (10..=180).contains(&(before.1 - before.0)) {
+            index -= 1;
+        }
+    }
+    let run = runs[index];
 
     // Take in the fade-in and fade-out, but at most half of the pause next to it.
-    let before = if index == 0 { run.0 } else { run.0 - runs[index - 1].1 };
-    let after = runs.get(index + 1).map_or(loudness.db.len(), |next| next.0) - run.1;
-    Some((seconds(run.0 - (before / 2).min(2)), seconds(run.1 + (after / 2).min(6))))
+    let pause_before = if index == 0 { run.0 } else { run.0 - runs[index - 1].1 };
+    let pause_after = runs.get(index + 1).map_or(loudness.db.len(), |next| next.0) - run.1;
+    let mut begin = run.0;
+    let mut start = begin - (pause_before / 2).min(ROOM.0);
+    let mut stop = run.1 + (pause_after / 2).min(ROOM.1);
+
+    // Without a pause to the word before or after, split at the quietest moment.
+    if run.0 + 6 < earliest {
+        let from = earliest - 6;
+        begin = quietest(loudness, from, (earliest + 10).min(end.saturating_sub(8)).max(from + 1));
+        start = begin.saturating_sub(JOINED_ROOM);
+    }
+    let joined = next_end.filter(|&next| next <= run.1);
+    if (joined.is_some() && run.1 > end + 12) || run.1 > end + 60 {
+        let from = end.saturating_sub(5).max(begin + 10);
+        let to = joined.map_or(0, |next| next.saturating_sub(20)).max(end + 6).max(from + 6);
+        stop = quietest(loudness, from, to);
+        if stop < begin + MIN_LENGTH {
+            let from = begin + MIN_LENGTH;
+            stop = quietest(loudness, from, to.max(from + 18));
+        }
+        stop += JOINED_ROOM;
+    }
+    Some((seconds(start), seconds(stop)))
 }
 
 /// Snap words to the sound. Hesitations with no sound behind them are dropped.
@@ -146,10 +192,15 @@ pub fn place_words(rough: Vec<RoughWord>, loudness: &Loudness) -> Vec<PlacedWord
     let runs = loudness.loud_runs(3, 4);
     let mut placed: Vec<PlacedWord> = Vec::with_capacity(rough.len());
 
-    for word in rough {
+    let mut rough = rough.into_iter().peekable();
+    while let Some(word) = rough.next() {
         let hesitation = is_hesitation(&word.text);
-        let alone = if hesitation { isolated_sound(loudness, &runs, &word) } else { None };
-        let (mut start, mut end) = alone.unwrap_or_else(|| {
+        let sound = if hesitation {
+            hesitation_sound(loudness, &runs, &word, rough.peek().map(|next| next.end))
+        } else {
+            None
+        };
+        let (mut start, mut end) = sound.unwrap_or_else(|| {
             // After a pause the word starts with the next sound. In running speech
             // the quietest moment near the rough time is the best boundary.
             let start = match pause_near(loudness, word.earliest, 0.06, 0.12) {
@@ -164,7 +215,7 @@ pub fn place_words(rough: Vec<RoughWord>, loudness: &Loudness) -> Vec<PlacedWord
         });
 
         if let Some(previous) = placed.last_mut() {
-            if hesitation && alone.is_some() && previous.end > start {
+            if sound.is_some() && previous.end > start {
                 // The precise edge of the hesitation wins.
                 previous.end = start.max(previous.start);
             }
@@ -172,7 +223,7 @@ pub fn place_words(rough: Vec<RoughWord>, loudness: &Loudness) -> Vec<PlacedWord
         }
         end = end.max(start + 0.02);
 
-        if hesitation {
+        if hesitation && sound.is_none() {
             let (from, to) = (step(start), step(end));
             let sounding = (from..to).filter(|&i| loudness.is_loud(i)).count();
             if sounding * 2 < to - from {
@@ -218,9 +269,36 @@ mod tests {
             vec![word("bread,", 0.0, 1.05), word("uh,", 1.05, 1.95), word("you", 1.95, 2.2)],
             &audio,
         );
-        assert!((placed[1].start - 1.28).abs() < 0.03, "{:?}", placed);
-        assert!((placed[1].end - 1.76).abs() < 0.03, "{:?}", placed);
+        assert!((placed[1].start - 1.22).abs() < 0.011, "{:?}", placed);
+        assert!((placed[1].end - 1.77).abs() < 0.011, "{:?}", placed);
         assert!(placed[2].start >= placed[1].end);
+    }
+
+    #[test]
+    fn filler_is_not_mistaken_for_the_word_before() {
+        // "a woman who was requesting um assistance": the last syllable of "requesting"
+        // stands on its own, and the um runs into the next word.
+        let mut audio = sound(5.0, &[(1.0, 1.4), (1.6, 1.8), (2.0, 2.75)]);
+        audio.db[216] = -35.0;
+        let placed = place_words(
+            vec![word("requesting", 0.0, 1.65), word("um,", 1.65, 2.17), word("assistance", 2.17, 2.55)],
+            &audio,
+        );
+        assert!((placed[1].start - 1.92).abs() < 0.011, "{:?}", placed);
+        assert!((placed[1].end - 2.18).abs() < 0.011, "{:?}", placed);
+    }
+
+    #[test]
+    fn filler_joined_to_the_word_before_starts_after_it() {
+        // "right? But um, because": no pause between "But" and "um"
+        let mut audio = sound(5.0, &[(1.0, 1.65), (1.75, 2.2)]);
+        audio.db[124] = -35.0;
+        let placed = place_words(
+            vec![word("But", 0.5, 1.2), word("um,", 1.2, 1.55), word("because", 1.55, 1.83)],
+            &audio,
+        );
+        assert!((placed[1].start - 1.22).abs() < 0.011, "{:?}", placed);
+        assert!((placed[1].end - 1.69).abs() < 0.03, "{:?}", placed);
     }
 
     #[test]
@@ -232,8 +310,28 @@ mod tests {
             vec![word("and", 0.5, 1.0), word("um", 1.0, 1.5), word("then", 1.5, 1.9)],
             &audio,
         );
-        assert!((placed[1].start - 1.02).abs() < 0.011, "{:?}", placed);
-        assert!((placed[1].end - 1.48).abs() < 0.011, "{:?}", placed);
+        assert!((placed[1].start - 1.0).abs() < 0.011, "{:?}", placed);
+        assert!((placed[1].end - 1.5).abs() < 0.011, "{:?}", placed);
+    }
+
+    #[test]
+    fn a_filler_is_not_cut_off_after_its_beginning() {
+        // "Um, there was": Whisper's end time is right after the start of the um
+        let mut audio = sound(3.0, &[(1.0, 2.5)]);
+        audio.db[112] = -30.0;
+        audio.db[132] = -35.0;
+        let placed = place_words(
+            vec![word("Um,", 0.8, 1.0), word("there", 1.0, 1.34), word("was", 1.34, 1.46)],
+            &audio,
+        );
+        assert!((placed[0].end - 1.34).abs() < 0.011, "{:?}", placed);
+    }
+
+    #[test]
+    fn a_short_filler_between_pauses_is_kept() {
+        let audio = sound(5.0, &[(0.0, 1.0), (2.0, 2.06), (3.0, 4.0)]);
+        let placed = place_words(vec![word("end.", 0.0, 1.0), word("Um,", 1.0, 2.04), word("So", 2.04, 3.4)], &audio);
+        assert_eq!(placed.len(), 3);
     }
 
     #[test]

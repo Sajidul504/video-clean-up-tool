@@ -4,13 +4,22 @@
  */
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Play, Pause, Volume2, Maximize, Loader2, AlertCircle } from "lucide-react";
+import { Play, Pause, Volume1, Volume2, VolumeX, Maximize, Loader2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatTime } from "@utils/time-formatter";
-import { toEditedTime } from "@utils/edit-ranges";
+import { toEditedTime, toSourceTime } from "@utils/edit-ranges";
+import { isPlayShortcut } from "@utils/play-shortcut";
+import { useVolume } from "../hooks/useVolume";
 
 /** Seeking can land this much before the requested time */
 const SEEK_TOLERANCE = 0.02;
+/**
+ * Seconds before a removed segment at which the player jumps over it. A jump takes
+ * effect about this much later, and the sound goes on until then.
+ */
+const JUMP_AHEAD = 0.03;
+/** Closer to the end than this counts as finished */
+const END_TOLERANCE = 0.1;
 
 interface VideoPlayerProps {
   videoSrc: string;
@@ -20,6 +29,8 @@ interface VideoPlayerProps {
   playbackSpeed: 0.5 | 1.0 | 1.5 | 2.0;
   removedSegments?: Array<{ start: number; end: number }>;
   onTimeUpdate: (time: number) => void;
+  /** Called for every picture during playback with the position in the unedited video */
+  onFrame?: (sourceTime: number) => void;
   onPlayPause: (playing: boolean) => void;
   onSeek: (time: number) => void;
   onSpeedChange: (speed: 0.5 | 1.0 | 1.5 | 2.0) => void;
@@ -33,6 +44,7 @@ export function VideoPlayer({
   playbackSpeed,
   removedSegments = [],
   onTimeUpdate,
+  onFrame,
   onPlayPause,
   onSeek,
   onSpeedChange,
@@ -42,7 +54,13 @@ export function VideoPlayer({
   const currentTimeRef = useRef(currentTime);
   const onTimeUpdateRef = useRef(onTimeUpdate);
   const onSeekRef = useRef(onSeek);
+  const onFrameRef = useRef(onFrame);
+  // The last time that came from the video itself. Any other time is a seek.
+  const reportedTimeRef = useRef(currentTime);
   const scrubberContainerRef = useRef<HTMLDivElement>(null);
+
+  const { level: volume, setLevel: setVolume, toggleMute } = useVolume(videoRef, videoSrc);
+  const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   const [isLoading, setIsLoading] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -56,7 +74,8 @@ export function VideoPlayer({
   }, [currentTime, onTimeUpdate]);
   useEffect(() => {
     onSeekRef.current = onSeek;
-  }, [onSeek]);
+    onFrameRef.current = onFrame;
+  }, [onSeek, onFrame]);
 
   // Effective duration (excluding removed segments)
   const effectiveDuration = useMemo(() => {
@@ -75,8 +94,14 @@ export function VideoPlayer({
   const togglePlayPause = useCallback(() => {
     const shouldPlay = !isPlaying;
     playIntentRef.current = shouldPlay;
+    const video = videoRef.current;
+    if (shouldPlay && video && (video.ended || currentTime >= effectiveDuration - END_TOLERANCE)) {
+      // Finished: play it again from the start
+      video.currentTime = 0;
+      onTimeUpdate(0);
+    }
     onPlayPause(shouldPlay);
-  }, [isPlaying, onPlayPause]);
+  }, [isPlaying, currentTime, effectiveDuration, onTimeUpdate, onPlayPause]);
 
   // Handle seek
   const handleSeek = useCallback((newTime: number) => {
@@ -93,10 +118,6 @@ export function VideoPlayer({
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       switch (e.key) {
-        case " ":
-          e.preventDefault();
-          togglePlayPause();
-          break;
         case "ArrowLeft":
           handleSeek(Math.max(0, currentTime - 5));
           break;
@@ -117,8 +138,21 @@ export function VideoPlayer({
         }
       }
     },
-    [currentTime, effectiveDuration, playbackSpeed, togglePlayPause, handleSeek, handleSpeedChange]
+    [currentTime, effectiveDuration, playbackSpeed, handleSeek, handleSpeedChange]
   );
+
+  // The space bar plays and pauses, wherever the last click was
+  useEffect(() => {
+    if (!videoSrc) return;
+    const handleSpace = (e: KeyboardEvent) => {
+      if (!isPlayShortcut(e)) return;
+      // Also keeps the last clicked button from being pressed again
+      e.preventDefault();
+      if (!e.repeat) togglePlayPause();
+    };
+    window.addEventListener("keydown", handleSpace);
+    return () => window.removeEventListener("keydown", handleSpace);
+  }, [videoSrc, togglePlayPause]);
 
   // Set loading state when video source changes
   useEffect(() => {
@@ -141,24 +175,30 @@ export function VideoPlayer({
 
     // Convert effective time to original time for video seeking
     // (currentTime is effective time with deletions removed, video needs original time)
-    let originalTime = currentTime;
-    for (const seg of removedSegments) {
-      if (seg.start <= originalTime) {
-        originalTime += seg.end - seg.start;
-      } else {
-        break;
-      }
-    }
+    const originalTime = toSourceTime(currentTime, removedSegments);
 
-    // Update time when not playing or when seeking
-    if (!isPlaying && Math.abs(video.currentTime - originalTime) > 0.1) {
+    // Go to a new time, also during playback. Without a seek, only correct the
+    // position of a paused video, which changes when something is cut or restored.
+    // A video that is being paused now stays where it is: the last reported time is
+    // up to a quarter of a second old.
+    const isSeek = currentTime !== reportedTimeRef.current;
+    reportedTimeRef.current = currentTime;
+    const distance = Math.abs(video.currentTime - originalTime);
+    if (isSeek ? distance > 0.001 : !isPlaying && video.paused && distance > 0.1) {
       video.currentTime = originalTime;
     }
 
     // Sync play state
     playIntentRef.current = isPlaying;
 
-    if (isPlaying && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    // A video that just ended is paused before its "ended" event arrives.
+    // Playing it then would start it over.
+    if (
+      isPlaying &&
+      video.paused &&
+      !video.ended &&
+      video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+    ) {
       video.play().catch(() => {});
     } else if (!isPlaying && !video.paused) {
       video.pause();
@@ -174,6 +214,7 @@ export function VideoPlayer({
 
     const adjustedTime = toEditedTime(videoRef.current.currentTime, removedSegments);
     if (Math.abs(adjustedTime - currentTimeRef.current) > 0.01) {
+      reportedTimeRef.current = adjustedTime;
       onTimeUpdateRef.current?.(adjustedTime);
     }
   }, [removedSegments]);
@@ -193,10 +234,13 @@ export function VideoPlayer({
       const time = video.currentTime;
       if (!video.seeking && !video.ended) {
         const removed = removedSegments.find(
-          (seg) => time >= seg.start && time < seg.end - SEEK_TOLERANCE
+          (seg) =>
+            time >= seg.start - JUMP_AHEAD * video.playbackRate && time < seg.end - SEEK_TOLERANCE
         );
         if (removed) {
           video.currentTime = removed.end;
+        } else {
+          onFrameRef.current?.(time);
         }
       }
 
@@ -244,9 +288,15 @@ export function VideoPlayer({
 
     const handleCanPlay = () => {
       console.log('[VideoPlayer] Can play');
-      if (playIntentRef.current && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      if (playIntentRef.current && video.paused && !video.ended && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         video.play().catch(() => {});
       }
+    };
+
+    // Without this the app still wants to play, and starts the video over
+    const handleEnded = () => {
+      playIntentRef.current = false;
+      onPlayPause(false);
     };
 
     const handleLoadStart = () => {
@@ -257,6 +307,7 @@ export function VideoPlayer({
     video.addEventListener("canplay", handleCanPlay);
     video.addEventListener("error", handleError);
     video.addEventListener("timeupdate", handleTimeUpdate);
+    video.addEventListener("ended", handleEnded);
     video.addEventListener("loadstart", handleLoadStart);
 
     return () => {
@@ -264,9 +315,10 @@ export function VideoPlayer({
       video.removeEventListener("canplay", handleCanPlay);
       video.removeEventListener("error", handleError);
       video.removeEventListener("timeupdate", handleTimeUpdate);
+      video.removeEventListener("ended", handleEnded);
       video.removeEventListener("loadstart", handleLoadStart);
     };
-  }, [handleTimeUpdate]);
+  }, [handleTimeUpdate, onPlayPause]);
 
   // Scrubber position for non-playing state
   useEffect(() => {
@@ -391,13 +443,30 @@ export function VideoPlayer({
         </select>
 
         {/* Volume */}
-        <button
-          title="Volume"
-          className="flex items-center justify-center w-8 h-8 rounded hover:bg-white/10 transition-colors text-white"
-          aria-label="Volume"
-        >
-          <Volume2 className="w-4 h-4" />
-        </button>
+        <div className="flex items-center">
+          <button
+            onClick={toggleMute}
+            title={volume === 0 ? "Turn sound on" : "Mute"}
+            className="flex items-center justify-center w-8 h-8 rounded hover:bg-white/10 transition-colors text-white"
+            aria-label={volume === 0 ? "Turn sound on" : "Mute"}
+            type="button"
+          >
+            <VolumeIcon className="w-4 h-4" />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => setVolume(parseFloat(e.target.value))}
+            // The player uses the arrow keys for seeking and speed
+            onKeyDown={(e) => e.key.startsWith("Arrow") && e.stopPropagation()}
+            title={`Volume: ${Math.round(volume * 100)}%`}
+            className="w-20 h-1 cursor-pointer accent-primary"
+            aria-label="Volume"
+          />
+        </div>
 
         {/* Fullscreen */}
         <button

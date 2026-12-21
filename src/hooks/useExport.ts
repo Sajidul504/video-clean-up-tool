@@ -38,6 +38,8 @@ export interface UseExportOptions {
   videoPath: string;
   /** Parts of the video to keep, in order */
   keptRanges: TimeRange[];
+  /** Keep the channels and sample rate of the original sound */
+  keepOriginalAudio: boolean;
 }
 
 /**
@@ -385,6 +387,7 @@ export function useExport(): UseExportReturn {
           outputPath: settings.outputPath,
           resolution: resolutionToTuple(settings.resolution),
           quality: settings.quality,
+          keepOriginalAudio: options.keepOriginalAudio,
         });
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);

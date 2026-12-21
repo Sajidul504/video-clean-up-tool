@@ -566,6 +566,8 @@ pub async fn autosave_project(project_data: Value) -> Result<String, String> {
 /// * `segments` - List of active (non-deleted) segments to export
 /// * `output_path` - Path for the final exported video
 /// * `resolution` - Optional target resolution (width, height)
+/// * `quality` - Quality preset ("low", "medium", or "high")
+/// * `keep_original_audio` - Keep the channels and sample rate of the original sound
 /// * `app` - Tauri AppHandle for emitting events
 ///
 /// # Events Emitted
@@ -579,6 +581,7 @@ pub fn export_video(
     output_path: String,
     resolution: Option<(u32, u32)>,
     quality: Option<String>,
+    keep_original_audio: Option<bool>,
     app: AppHandle,
 ) -> Result<(), String> {
     let cancel_flag = Arc::new(AtomicBool::new(false));
@@ -601,7 +604,16 @@ pub fn export_video(
         let on_progress = |progress| {
             let _ = app.emit("export-progress", progress);
         };
-        match video_stitcher::export_video_from_segments(segments, output_path, resolution, quality, cancel_flag, &on_progress) {
+        let keep_original_audio = keep_original_audio.unwrap_or(false);
+        match video_stitcher::export_video_from_segments(
+            segments,
+            output_path,
+            resolution,
+            quality,
+            keep_original_audio,
+            cancel_flag,
+            &on_progress,
+        ) {
             Ok(result) => {
                 let _ = app.emit("export-complete", result);
             }

@@ -3,6 +3,7 @@ import {
   getKeptRanges,
   getRemovedRanges,
   getTranscriptCuts,
+  splitByType,
   toEditedTime,
   totalSeconds,
 } from "../src/utils/edit-ranges";
@@ -93,5 +94,31 @@ describe("calculateStatistics", () => {
     );
     expect(stats).toMatchObject({ time_saved: 3, edited_duration: 7, filler_count: 2, silence_count: 1 });
     expect(stats.removal_percentage).toBeCloseTo(30);
+  });
+});
+
+describe("splitByType", () => {
+  type Type = "filler_word" | "silence" | "transcript_cut";
+  const typed = (type: Type, startTime: number, endTime: number, isActive = false) =>
+    ({ id: `${type}-${startTime}`, type, startTime, endTime, isActive });
+
+  it("gives every removed moment the type it is removed for", () => {
+    const segments = [
+      typed("silence", 1, 2),
+      typed("filler_word", 2.05, 3), // the flicker between them is removed too
+      typed("silence", 5, 8),
+      typed("transcript_cut", 6, 7),
+      typed("silence", 9, 9.5, true),
+    ];
+    const removed = getRemovedRanges(segments, 10);
+    const pieces = splitByType(removed, segments);
+    expect(pieces).toEqual([
+      { start: 1, end: 2.05, type: "silence" },
+      { start: 2.05, end: 3, type: "filler_word" },
+      { start: 5, end: 6, type: "silence" },
+      { start: 6, end: 7, type: "transcript_cut" },
+      { start: 7, end: 8, type: "silence" },
+    ]);
+    expect(totalSeconds(pieces)).toBeCloseTo(totalSeconds(removed));
   });
 });

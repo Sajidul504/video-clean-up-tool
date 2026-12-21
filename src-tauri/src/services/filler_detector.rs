@@ -163,7 +163,8 @@ fn phonetic_encode(word: &str) -> String {
  *
  * Hesitation sounds ("um", "uh") are always fillers. "Like", "you know" and
  * "I mean" are usually real words, so they only count when the transcription sets
- * them off with punctuation, as in "it was, like, huge".
+ * them off with punctuation, as in "it was, like, huge". "Like" is stricter still:
+ * see `like_has_meaning`.
  */
 pub fn detect_filler_words(
     transcription: &Transcription,
@@ -186,7 +187,7 @@ pub fn detect_filler_words(
         let found = match (clean.as_str(), next.as_deref()) {
             ("you", Some("know")) if set_off(i + 1) => Some((FillerType::YouKnow, 2)),
             ("i", Some("mean")) if set_off(i + 1) => Some((FillerType::IMean, 2)),
-            ("like", _) if set_off(i) => Some((FillerType::Like, 1)),
+            ("like", _) if set_off(i) && !like_has_meaning(words, i) => Some((FillerType::Like, 1)),
             _ if is_hesitation(&clean) => {
                 Some((find_direct_match(&clean).unwrap_or(FillerType::Other(clean.clone())), 1))
             }
@@ -220,6 +221,27 @@ pub fn detect_filler_words(
 
     // Merge overlapping detections
     merge_overlapping_detections(detections)
+}
+
+/**
+ * Whether a "like" between commas still matters to the listener
+ *
+ * At the start of a sentence it connects ("Right? Like, that is a skill"), and before
+ * a question or a new clause it introduces what follows ("the idea of, like, why are
+ * we helping"). Cutting it there leaves a sentence that does not join up.
+ */
+fn like_has_meaning(words: &[TimedWord], index: usize) -> bool {
+    const CLAUSE_STARTS: &[&str] = &[
+        "how", "what", "why", "when", "where", "who", "which", "whether", "if", "because",
+        "i", "you", "he", "she", "it", "we", "they", "there", "that",
+    ];
+    let starts_sentence = index == 0 || words[index - 1].word.ends_with(['.', '?', '!', '…']);
+    let starts_clause = words.get(index + 1).is_some_and(|next| {
+        // "you're" starts a clause like "you"
+        let next = next.word.to_lowercase();
+        CLAUSE_STARTS.contains(&word_clean(next.split(['\'', '’']).next().unwrap_or("")).as_str())
+    });
+    starts_sentence || starts_clause
 }
 
 fn ends_with_punctuation(word: &str) -> bool {
@@ -377,8 +399,15 @@ fn levenshtein_distance(a: &str, b: &str) -> usize {
     matrix[a_len][b_len]
 }
 
+/// Whether two fillers are the same, or both a hesitation sound
+pub(crate) fn same_kind(a: &str, b: &str) -> bool {
+    a == b || (is_hesitation(a) && is_hesitation(b))
+}
+
 /**
  * Merge overlapping filler word detections
+ *
+ * Different fillers stay apart, so each kind can be kept or removed.
  */
 fn merge_overlapping_detections(mut detections: Vec<FillerWordDetection>) -> Vec<FillerWordDetection> {
     if detections.is_empty() {
@@ -392,7 +421,13 @@ fn merge_overlapping_detections(mut detections: Vec<FillerWordDetection>) -> Vec
     let mut current = detections[0].clone();
 
     for detection in detections.into_iter().skip(1) {
-        if detection.start <= current.end + 0.2 {
+        let close = detection.start <= current.end + 0.2;
+        if close && !same_kind(&current.word, &detection.word) {
+            // No scrap of sound between the two cuts
+            current.end = detection.start.max(current.start);
+            merged.push(current);
+            current = detection;
+        } else if close {
             // Overlapping or close - merge
             current.end = current.end.max(detection.end);
             current.confidence = current.confidence.max(detection.confidence);
@@ -555,6 +590,23 @@ mod tests {
         assert!(fillers("I like to film the lake so that Luke looks happy.").is_empty());
         assert!(fillers("It looks like rain. Do you know what I mean?").is_empty());
         assert!(fillers("Actually, I am basically done, so let's go.").is_empty());
+    }
+
+    #[test]
+    fn a_like_that_carries_meaning_is_kept() {
+        assert!(fillers("Like, what is the definition?").is_empty());
+        assert!(fillers("Boil pasta, right? Like, that is an actual skill.").is_empty());
+        assert!(fillers("The idea of, like, why are we helping?").is_empty());
+        assert!(fillers("In debt, like, you're weaker.").is_empty());
+        assert_eq!(fillers("We have, like, limited debt."), ["like"]);
+        assert_eq!(fillers("It was, like, in the seventies."), ["like"]);
+    }
+
+    #[test]
+    fn different_fillers_next_to_each_other_stay_apart() {
+        let found = detect_filler_words(&say("Is it, like, um, so"), &FillerDetectionConfig::default());
+        assert_eq!(found.iter().map(|d| d.word.as_str()).collect::<Vec<_>>(), ["like", "um"]);
+        assert_eq!(found[0].end, found[1].start);
     }
 
     #[test]

@@ -7,7 +7,7 @@
  */
 
 use crate::services::audio_processor::{SilenceSegment, AudioAnalysisResult};
-use crate::services::filler_detector::{FillerWordDetection, FillerType};
+use crate::services::filler_detector::{same_kind, FillerWordDetection, FillerType};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -113,6 +113,7 @@ pub fn generate_segments(
 
     // Add silence segments
     for silence in &audio_analysis.silences {
+        let Some(silence) = outside_fillers(silence, filler_detections) else { continue };
         if silence.duration >= config.min_silence_duration
             && silence.confidence >= config.min_confidence
         {
@@ -192,6 +193,19 @@ pub fn generate_segments(
     }
 }
 
+/// The part of a silence that is not already in the cut of a filler word next to it
+fn outside_fillers(silence: &SilenceSegment, fillers: &[FillerWordDetection]) -> Option<SilenceSegment> {
+    let (mut start, mut end) = (silence.start, silence.end);
+    for filler in fillers.iter().filter(|f| f.start < silence.end && f.end > silence.start) {
+        if filler.start <= silence.start {
+            start = start.max(filler.end);
+        } else {
+            end = end.min(filler.start);
+        }
+    }
+    (end > start).then(|| SilenceSegment { start, end, duration: end - start, ..silence.clone() })
+}
+
 /**
  * Merge overlapping or adjacent segments
  *
@@ -220,8 +234,11 @@ fn merge_overlapping_segments(mut segments: Vec<TimelineSegment>) -> Vec<Timelin
     let mut current = segments[0].clone();
 
     for segment in segments.into_iter().skip(1) {
-        // A filler next to a silence stays separate, so each can be kept or removed.
-        let same_type = segment.segment_type == current.segment_type;
+        // A filler next to a silence or to a different filler stays separate, so each
+        // can be kept or removed.
+        let same_type = segment.segment_type == current.segment_type
+            && (segment.segment_type != SegmentType::FillerWord
+                || same_kind(&segment.content, &current.content));
         let max_gap = if same_type { 0.1 } else { 0.0 };
         if segment.start_time < current.end_time + max_gap {
             // Overlapping or adjacent - merge
@@ -387,6 +404,27 @@ mod tests {
     use super::*;
     use crate::services::audio_processor::SilenceSegment;
     use crate::services::filler_detector::{FillerWordDetection, FillerType};
+
+    #[test]
+    fn fillers_silences_and_other_fillers_stay_separate() {
+        let filler = |word: &str, filler_type, start, end| FillerWordDetection {
+            start, end, word: word.into(), confidence: 0.9, filler_type,
+        };
+        let audio = AudioAnalysisResult {
+            silences: vec![SilenceSegment { start: 1.0, end: 2.0, duration: 1.0, confidence: 0.9 }],
+            duration: 5.0,
+            sample_rate: 16000,
+            channels: 1,
+        };
+        let fillers = [
+            filler("um", FillerType::Um, 0.5, 1.05),
+            filler("um", FillerType::Um, 1.95, 2.4),
+            filler("like", FillerType::Like, 2.4, 2.7),
+        ];
+        let found = generate_segments("clip", &audio, &fillers, &SegmentAnalysisConfig::default()).segments;
+        let found: Vec<_> = found.iter().map(|s| (s.content.as_str(), s.start_time, s.end_time)).collect();
+        assert_eq!(found, [("um", 0.5, 1.05), ("silence", 1.05, 1.95), ("um", 1.95, 2.4), ("like", 2.4, 2.7)]);
+    }
 
     #[test]
     fn test_segment_merging() {

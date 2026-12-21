@@ -26,6 +26,9 @@ dist-ssr
 # Tauri
 src-tauri/target
 src-tauri/Cargo.lock
+src-tauri/standalone
+# Build settings of each PC (paths to CMake, the Vulkan SDK and a short build folder)
+src-tauri/.cargo/config.toml
 
 # Test coverage
 coverage

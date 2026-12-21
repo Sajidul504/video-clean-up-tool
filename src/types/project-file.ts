@@ -8,9 +8,10 @@
  */
 
 import type { VideoClip } from "./video-clip";
-import type { ExportSettings } from "./export-settings";
+import type { ExportOptions, ExportSettings } from "./export-settings";
 import type { Paragraph, TranscriptionWord } from "./transcript";
 import type { Segment } from "./segment";
+import type { TimelineEdits } from "../utils/edit-ranges";
 
 /**
  * CutClean Project (.vep) file format version 1.0
@@ -48,8 +49,14 @@ export interface ProjectFile {
     duration: number;
   };
 
+  /** Cuts added, moved or resized on the timeline */
+  timelineEdits?: TimelineEdits;
+
   /** Paths of the videos the transcript and analysis were made from, in order */
   editedVideos?: string[];
+
+  /** Switches in the AI Tools panel (defaults when missing) */
+  exportOptions?: ExportOptions;
 
   /** Undo/redo history (limited to recent states) */
   history?: {

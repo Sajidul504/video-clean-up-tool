@@ -53,6 +53,8 @@ export interface TopBarProps {
   videoPath?: string;
   /** Parts of the video to export, in order */
   keptRanges?: TimeRange[];
+  /** Keep the channels and sample rate of the original sound */
+  keepOriginalAudio?: boolean;
   videoResolution?: string;
 }
 
@@ -73,6 +75,7 @@ export function TopBar({
   onOpenRecentProject,
   videoPath = "",
   keptRanges = [],
+  keepOriginalAudio = false,
   videoResolution = "1080p",
 }: TopBarProps) {
   const [isEditing, setIsEditing] = useState(false);
@@ -104,8 +107,8 @@ export function TopBar({
 
   // Handle starting export from dialog
   const handleStartExport = useCallback(async (settings: ExportSettings) => {
-    await startExport({ videoPath, keptRanges }, settings);
-  }, [videoPath, keptRanges, startExport]);
+    await startExport({ videoPath, keptRanges, keepOriginalAudio }, settings);
+  }, [videoPath, keptRanges, keepOriginalAudio, startExport]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {

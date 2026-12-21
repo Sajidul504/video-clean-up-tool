@@ -22,6 +22,22 @@ export interface ExportSettings {
   outputPath: string;
 }
 
+/**
+ * Switches in the AI Tools panel. They belong to the project, unlike the
+ * settings above, which are chosen for each export.
+ */
+export interface ExportOptions {
+  /** Cut the detected fillers and silences that are switched off */
+  removeDetected: boolean;
+  /** Keep the channels and sample rate of the original sound */
+  keepOriginalAudio: boolean;
+}
+
+export const DEFAULT_EXPORT_OPTIONS: ExportOptions = {
+  removeDetected: true,
+  keepOriginalAudio: false,
+};
+
 /** Default export settings */
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   resolution: "1080p",

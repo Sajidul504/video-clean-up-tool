@@ -7,6 +7,9 @@
 
 import { create } from "zustand";
 import { temporal } from "zundo";
+import { shallow } from "zustand/shallow";
+import type { Segment } from "../types/segment";
+import type { TimelineEdits, TimeRange } from "../utils/edit-ranges";
 import type {
   EditMode,
   Paragraph,
@@ -17,7 +20,10 @@ import type {
 /**
  * Transcript state interface
  */
-interface TranscriptState extends TranscriptEditState {}
+interface TranscriptState extends TranscriptEditState {
+  /** Cuts added, moved or resized on the timeline. Here they share the undo history. */
+  timelineEdits: TimelineEdits;
+}
 
 /**
  * Transcript actions interface
@@ -27,7 +33,16 @@ interface TranscriptActions {
   deleteWord: (wordId: string) => void;
   restoreWord: (wordId: string) => void;
   deleteSelectedWords: () => void;
+  restoreWords: (wordIds: string[]) => void;
   restoreAllWords: () => void;
+
+  // Timeline operations
+  addCut: (range: TimeRange) => void;
+  deleteCut: (id: string) => void;
+  /** Give a cut new times. `segment` has the times it was detected or added with. */
+  changeCut: (segment: Segment, range: TimeRange) => void;
+  /** Load the edits of a project, or clear them */
+  restoreTimelineEdits: (edits?: TimelineEdits) => void;
 
   // Selection operations
   toggleWordSelection: (wordId: string) => void;
@@ -54,6 +69,14 @@ interface TranscriptActions {
  */
 export type TranscriptStore = TranscriptState & TranscriptActions;
 
+/** What undo and redo bring back */
+type UndoState = Omit<TranscriptStore, "selectedWordIds" | "editMode">;
+
+const NO_EDITS: TimelineEdits = { cuts: [], adjustments: {} };
+
+/** Loading something is not a step to undo: that would empty the project */
+const forgetHistory = () => useTranscriptStore.temporal.getState().clear();
+
 /**
  * Initial state
  */
@@ -63,6 +86,7 @@ const initialState: TranscriptState = {
   editMode: "word",
   selectedWordIds: [],
   paragraphs: [],
+  timelineEdits: NO_EDITS,
 };
 
 /**
@@ -105,6 +129,46 @@ export const useTranscriptStore = create<TranscriptStore>()(
           deletedWordIds: new Set([...deletedWordIds, ...selectedWordIds]),
           selectedWordIds: [], // Clear selection after deletion
         });
+      },
+
+      restoreWords: (wordIds: string[]) => {
+        const deletedWordIds = new Set(get().deletedWordIds);
+        wordIds.forEach((id) => deletedWordIds.delete(id));
+        set({ deletedWordIds });
+      },
+
+      // Timeline operations
+
+      addCut: ({ start, end }) => {
+        const { cuts, adjustments } = get().timelineEdits;
+        const cut = { id: `user-cut-${crypto.randomUUID()}`, startTime: start, endTime: end };
+        set({ timelineEdits: { cuts: [...cuts, cut], adjustments } });
+      },
+
+      deleteCut: (id) => {
+        const { cuts, adjustments } = get().timelineEdits;
+        set({ timelineEdits: { cuts: cuts.filter((cut) => cut.id !== id), adjustments } });
+      },
+
+      changeCut: ({ id, type, startTime, endTime }, range) => {
+        const { cuts, adjustments } = get().timelineEdits;
+        if (type === "user_cut") {
+          const changed = { id, startTime: range.start, endTime: range.end };
+          set({
+            timelineEdits: {
+              cuts: cuts.map((cut) => (cut.id === id ? changed : cut)),
+              adjustments,
+            },
+          });
+        } else {
+          const change = { from: { start: startTime, end: endTime }, to: range };
+          set({ timelineEdits: { cuts, adjustments: { ...adjustments, [id]: change } } });
+        }
+      },
+
+      restoreTimelineEdits: (edits = NO_EDITS) => {
+        set({ timelineEdits: edits });
+        forgetHistory();
       },
 
       /**
@@ -211,6 +275,7 @@ export const useTranscriptStore = create<TranscriptStore>()(
           deletedWordIds: new Set<string>(),
           selectedWordIds: [],
         });
+        forgetHistory();
       },
 
       /**
@@ -228,11 +293,15 @@ export const useTranscriptStore = create<TranscriptStore>()(
           deletedWordIds: new Set(deletedWordIds),
           selectedWordIds: [],
         });
+        forgetHistory();
       },
     }),
     {
       // Temporal middleware configuration
       limit: 50, // Keep last 50 states for undo/redo
+
+      // Selecting a word changes nothing that can be undone
+      equality: (past: UndoState, current: UndoState) => shallow(past, current),
 
       // Exclude transient state from undo/redo history
       // Users don't expect to undo selection changes or mode toggles

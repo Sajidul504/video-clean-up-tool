@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter};
-use tracing::{info, error, debug};
+use tracing::{info, warn, error, debug};
 use uuid::Uuid;
 use whisper_rs::{
     DtwMode, DtwModelPreset, FullParams, SamplingStrategy, WhisperContext,
@@ -22,15 +22,37 @@ use whisper_rs::{
 };
 
 use super::audio_processor::{Loudness, SilenceDetectionConfig};
-use super::speech_timing::{place_words, plan_chunks, RoughWord};
+use super::gpu;
+use super::speech_timing::{is_hesitation, place_words, plan_chunks, RoughWord};
 
 /// Whisper's native sample rate
 const WHISPER_SAMPLE_RATE: usize = 16000;
 
 /// Whisper tidies speech up and leaves out "um" and "uh". It imitates the style of
 /// the text it is given, so a prompt full of hesitations makes it write them down.
-const VERBATIM_PROMPT: &str =
-    "Umm, let me think, uh, hmm... Okay, so, um, here's what I'm, uh, thinking.";
+///
+/// Sometimes Whisper answers with the prompt itself instead of what was said. Then the
+/// next prompt is tried, and in the end none.
+const PROMPTS: [&str; 3] = [
+    "Umm, let me think, uh, hmm... Okay, so, um, here's what I'm, uh, thinking.",
+    "And, um, the first one, uh, was, umm, quite, uh, different from, um, the others.",
+    "",
+];
+
+/// Whether a transcript has several words in a row from the prompt. Hesitations do not
+/// count, because those are often really said.
+fn repeats_prompt(heard: &str, prompt: &str) -> bool {
+    const WORDS: usize = 4;
+    let words = |text: &str| -> Vec<String> {
+        text.split_whitespace()
+            .filter(|word| !is_hesitation(word))
+            .map(|word| word.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect())
+            .filter(|word: &String| !word.is_empty())
+            .collect()
+    };
+    let (heard, prompt) = (words(heard), words(prompt));
+    prompt.windows(WORDS).any(|part| heard.windows(WORDS).any(|said| said == part))
+}
 
 /// Whisper model size
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -490,6 +512,15 @@ fn convert_pcm_to_f32(
 /// The model that was used last, kept loaded for the next transcription
 static WHISPER_CONTEXT: Mutex<Option<(WhisperModel, Arc<WhisperContext>)>> = Mutex::new(None);
 
+/// Whisper is built for processors with AVX2 (most since 2013) and crashes on others
+fn check_processor() -> Result<(), String> {
+    #[cfg(target_arch = "x86_64")]
+    if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("bmi2")) {
+        return Err("This computer's processor is too old for speech recognition. It needs AVX2.".to_string());
+    }
+    Ok(())
+}
+
 /// Load or get cached Whisper context
 fn get_whisper_context(model: WhisperModel) -> Result<Arc<WhisperContext>, String> {
     let mut cached = WHISPER_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -507,17 +538,28 @@ fn get_whisper_context(model: WhisperModel) -> Result<Arc<WhisperContext>, Strin
         ));
     }
 
+    check_processor()?;
     info!("Loading Whisper model from: {:?}", model_path);
 
-    let mut params = WhisperContextParameters {
-        use_gpu: false, // CPU-only for compatibility
-        ..Default::default()
+    let load = |gpu: Option<i32>| {
+        let mut params = WhisperContextParameters {
+            use_gpu: gpu.is_some(),
+            gpu_device: gpu.unwrap_or(0),
+            ..Default::default()
+        };
+        params.dtw_parameters.mode = DtwMode::ModelPreset { model_preset: model.timing_preset() };
+        WhisperContext::new_with_params(&model_path, params).map(Arc::new)
     };
-    params.dtw_parameters.mode = DtwMode::ModelPreset { model_preset: model.timing_preset() };
-
-    let context = WhisperContext::new_with_params(&model_path, params)
-        .map(Arc::new)
-        .map_err(|e| format!("Failed to load Whisper model: {:?}", e))?;
+    let gpu = gpu::find_card(model.size_bytes() as usize);
+    let context = match gpu.map(|card| load(Some(card))) {
+        Some(Ok(context)) => Ok(context),
+        Some(Err(e)) => {
+            warn!("Whisper does not run on the graphics card, using the processor: {:?}", e);
+            load(None)
+        }
+        None => load(None),
+    }
+    .map_err(|e| format!("Failed to load Whisper model: {:?}", e))?;
     *cached = Some((model, Arc::clone(&context)));
 
     info!("Whisper model loaded successfully");
@@ -567,21 +609,30 @@ fn transcribe_with_whisper(
         // Whisper rejects or misreads very short input.
         audio.resize(audio.len().max(WHISPER_SAMPLE_RATE * 3 / 2), 0.0);
 
-        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-        params.set_language(config.language.as_deref());
-        params.set_translate(false);
-        params.set_n_threads(threads);
-        params.set_no_context(true);
-        params.set_initial_prompt(VERBATIM_PROMPT);
-        params.set_print_special(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-        params.set_token_timestamps(true);
+        for prompt in PROMPTS {
+            let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+            params.set_language(config.language.as_deref());
+            params.set_translate(false);
+            params.set_n_threads(threads);
+            params.set_no_context(true);
+            params.set_initial_prompt(prompt);
+            params.set_print_special(false);
+            params.set_print_progress(false);
+            params.set_print_realtime(false);
+            params.set_print_timestamps(false);
+            params.set_token_timestamps(true);
 
-        state
-            .full(params, &audio)
-            .map_err(|e| format!("Transcription failed: {:?}", e))?;
+            state
+                .full(params, &audio)
+                .map_err(|e| format!("Transcription failed: {:?}", e))?;
+
+            let heard: String =
+                state.as_iter().filter_map(|s| s.to_str_lossy().ok().map(|s| s.into_owned())).collect();
+            if !repeats_prompt(&heard, prompt) {
+                break;
+            }
+            warn!("Whisper repeated its prompt at {:.1} s, trying another one", chunk_start);
+        }
 
         let mut earliest = chunk_start;
         for segment in state.as_iter() {
@@ -904,6 +955,13 @@ mod tests {
         assert_eq!(WhisperModel::from_str("tiny"), Some(WhisperModel::Tiny));
         assert_eq!(WhisperModel::from_str("SMALL"), Some(WhisperModel::Small));
         assert_eq!(WhisperModel::from_str("invalid"), None);
+    }
+
+    #[test]
+    fn a_repeated_prompt_is_recognised() {
+        assert!(repeats_prompt(" Okay, so, um, here's what I'm thinking.", PROMPTS[0]));
+        assert!(!repeats_prompt(" Um, okay, so, uh, here's the plan, let me show you.", PROMPTS[0]));
+        assert!(!repeats_prompt(" Okay, so here's what I'm thinking.", PROMPTS[2]));
     }
 
     #[test]
