@@ -189,7 +189,7 @@ export function AIToolsPanel({
             <CardHeader className="p-3 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <Zap className="w-4 h-4 text-filler-text" />
                   Detection Settings
                 </CardTitle>
                 <Button
@@ -403,19 +403,19 @@ export function AIToolsPanel({
                       {statistics.removal_percentage.toFixed(1)}%
                     </p>
                   </div>
-                  <div className="bg-amber-500/10 rounded-md p-2">
-                    <p className="text-[10px] uppercase text-amber-600 dark:text-amber-400 tracking-wider">
+                  <div className="bg-filler/10 rounded-md p-2">
+                    <p className="text-[10px] uppercase text-filler-text tracking-wider">
                       Fillers
                     </p>
-                    <p className="text-sm font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                    <p className="text-sm font-semibold text-filler-text tabular-nums">
                       {statistics.filler_count}
                     </p>
                   </div>
-                  <div className="bg-violet-500/10 rounded-md p-2">
-                    <p className="text-[10px] uppercase text-violet-600 dark:text-violet-400 tracking-wider">
+                  <div className="bg-silence/10 rounded-md p-2">
+                    <p className="text-[10px] uppercase text-silence-text tracking-wider">
                       Silences
                     </p>
-                    <p className="text-sm font-semibold text-violet-600 dark:text-violet-400 tabular-nums">
+                    <p className="text-sm font-semibold text-silence-text tabular-nums">
                       {statistics.silence_count}
                     </p>
                   </div>
@@ -429,7 +429,7 @@ export function AIToolsPanel({
             <Card>
               <CardHeader className="p-3 pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Scissors className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <Scissors className="w-4 h-4 text-filler-text" />
                   Filler Words to Cut
                 </CardTitle>
               </CardHeader>
@@ -505,7 +505,7 @@ export function AIToolsPanel({
                     className={cn(
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "filler"
-                        ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
+                        ? "bg-filler/20 text-filler-text"
                         : "bg-muted text-muted-foreground hover:bg-muted/80"
                     )}
                   >
@@ -516,7 +516,7 @@ export function AIToolsPanel({
                     className={cn(
                       "text-xs px-2 py-1 rounded transition-colors",
                       filterType === "silence"
-                        ? "bg-violet-500/20 text-violet-600 dark:text-violet-400"
+                        ? "bg-silence/20 text-silence-text"
                         : "bg-muted text-muted-foreground hover:bg-muted/80"
                     )}
                   >
@@ -549,8 +549,8 @@ export function AIToolsPanel({
                           className={cn(
                             "w-2 h-2 rounded-full shrink-0",
                             segment.type === "filler_word"
-                              ? "bg-amber-600 dark:bg-amber-400"
-                              : "bg-violet-600 dark:bg-violet-400"
+                              ? "bg-filler"
+                              : "bg-silence"
                           )}
                         />
                         {/* Content */}

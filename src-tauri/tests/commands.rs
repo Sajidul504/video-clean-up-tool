@@ -8,7 +8,7 @@
  * - Error handling
  */
 
-use cutclean::services;
+use video_clean_up_tool::services;
 
 // ============================================================================
 // VIDEO PROCESSING COMMANDS (SYNC)

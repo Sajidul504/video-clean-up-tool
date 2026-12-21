@@ -27,7 +27,7 @@ pub fn get_test_video_path(name: &str) -> PathBuf {
 /// Get a temporary directory for test outputs
 pub fn get_temp_dir() -> PathBuf {
     let temp = std::env::temp_dir();
-    temp.join("cutclean-tests")
+    temp.join("video-clean-up-tool-tests")
 }
 
 /// Clean up test temporary directory
@@ -172,7 +172,7 @@ mod tests {
     #[test]
     fn test_temp_dir_creation() {
         let temp_dir = get_temp_dir();
-        assert!(temp_dir.ends_with("cutclean-tests"));
+        assert!(temp_dir.ends_with("video-clean-up-tool-tests"));
     }
 
     #[test]

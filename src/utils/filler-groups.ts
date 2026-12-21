@@ -12,7 +12,7 @@ export function fillerGroup(segment: Segment): string | null {
   return HESITATION.test(segment.content) ? "um, uh" : segment.content;
 }
 
-const STORAGE_KEY = "cutclean-kept-fillers";
+const STORAGE_KEY = "video-clean-up-tool-kept-fillers";
 
 /** The kinds of filler words that the user keeps in every video */
 export function loadKeptFillers(): string[] {

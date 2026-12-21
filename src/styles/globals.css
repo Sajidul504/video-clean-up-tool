@@ -4,7 +4,10 @@
  * status: PRODUCTION_READY
  *
  * Global styles with Tailwind CSS and shadcn/ui CSS variables.
- * Descript-inspired zinc color palette for modern dark theme.
+ * Colours of Southern Virginia University (brand guidelines, svu.edu/about/brand-guidelines):
+ * crimson #9e1b32, white, silver #a0a1a2, and the Blue Ridge sunset palette.
+ * Crimson is hard to see on dark backgrounds, so the dark theme uses Medium Red Sunset.
+ * The *-text colours are darker shades of the palette, readable on white.
  */
 
 @import "tailwindcss";
@@ -17,20 +20,28 @@
   --color-card-foreground: #fafafa;
   --color-popover: #0a0a0a;
   --color-popover-foreground: #fafafa;
-  --color-primary: #6366f1;
+  --color-primary: #f02d3a;
   --color-primary-foreground: #fafafa;
   --color-secondary: #171717;
   --color-secondary-foreground: #fafafa;
   --color-muted: #171717;
   --color-muted-foreground: #a1a1aa;
-  --color-accent: #6366f1;
+  --color-accent: #f02d3a;
   --color-accent-foreground: #fafafa;
   --color-destructive: #ef4444;
   --color-destructive-foreground: #fafafa;
   --color-success: #16a34a;
   --color-border: #27272a;
   --color-input: #27272a;
-  --color-ring: #6366f1;
+  --color-ring: #f02d3a;
+
+  /* Removal types and warnings */
+  --color-filler: #ffb703;
+  --color-filler-text: #ffb703;
+  --color-silence: #a0a1a2;
+  --color-silence-text: #a0a1a2;
+  --color-warning: #fb8500;
+  --color-warning-text: #fb8500;
 
   /* Border radius */
   --radius-lg: 0.5rem;
@@ -48,20 +59,42 @@
     --color-card-foreground: #09090b !important;
     --color-popover: #ffffff !important;
     --color-popover-foreground: #09090b !important;
-    --color-primary: #4f46e5 !important;
+    --color-primary: #9e1b32 !important;
     --color-primary-foreground: #ffffff !important;
     --color-secondary: #f4f4f5 !important;
     --color-secondary-foreground: #18181b !important;
     --color-muted: #f4f4f5 !important;
     --color-muted-foreground: #3f3f46 !important;
-    --color-accent: #4f46e5 !important;
+    --color-accent: #9e1b32 !important;
     --color-accent-foreground: #ffffff !important;
     --color-destructive: #ef4444 !important;
     --color-destructive-foreground: #ffffff !important;
     --color-success: #16a34a !important;
     --color-border: #d4d4d8 !important;
     --color-input: #d4d4d8 !important;
-    --color-ring: #4f46e5 !important;
+    --color-ring: #9e1b32 !important;
+    --color-filler-text: #8c6502 !important;
+    --color-silence-text: #686969 !important;
+    --color-warning-text: #9e5400 !important;
+
+    /* The page itself and toasts use these: without them light text is on white */
+    --background: 0 0% 100% !important;
+    --foreground: 240 10% 4% !important;
+    --card: 0 0% 100% !important;
+    --card-foreground: 240 10% 4% !important;
+    --popover: 0 0% 100% !important;
+    --popover-foreground: 240 10% 4% !important;
+    --primary: 350 71% 36% !important;
+    --primary-foreground: 0 0% 100% !important;
+    --secondary: 240 5% 96% !important;
+    --secondary-foreground: 240 6% 10% !important;
+    --muted: 240 5% 96% !important;
+    --muted-foreground: 240 5% 26% !important;
+    --accent: 350 71% 36% !important;
+    --accent-foreground: 0 0% 100% !important;
+    --border: 240 6% 84% !important;
+    --input: 240 6% 84% !important;
+    --ring: 350 71% 36% !important;
   }
 
   :root {
@@ -72,25 +105,25 @@
     --card-foreground: 0 0% 98%;
     --popover: 0 0% 4%;
     --popover-foreground: 0 0% 98%;
-    --primary: 239 84% 60%;
+    --primary: 356 87% 56%;
     --primary-foreground: 0 0% 98%;
     --secondary: 0 0% 9%;
     --secondary-foreground: 0 0% 98%;
     --muted: 0 0% 9%;
     --muted-foreground: 0 0% 63%;
-    --accent: 239 84% 60%;
+    --accent: 356 87% 56%;
     --accent-foreground: 0 0% 98%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 98%;
     --border: 0 0% 15%;
     --input: 0 0% 15%;
-    --ring: 239 84% 60%;
+    --ring: 356 87% 56%;
     --radius: 0.5rem;
     --success: 142 76% 36%;
 
     /* Custom semantic colors */
-    --filler-highlight: 38 92% 62%;
-    --silence-highlight: 254 78% 66%;
+    --filler-highlight: 43 100% 51%;
+    --silence-highlight: 210 1% 63%;
   }
 
   * {
@@ -141,8 +174,8 @@
 @layer components {
   /* Transcript word highlighting */
   .word-filler {
-    background-color: rgb(251 191 36 / 0.2);
-    color: rgb(251 191 36);
+    background-color: color-mix(in srgb, var(--color-filler) 20%, transparent);
+    color: var(--color-filler-text);
     border-radius: 0.125rem;
     padding-left: 0.125rem;
     padding-right: 0.125rem;
@@ -153,12 +186,12 @@
   }
 
   .word-filler:hover {
-    background-color: rgb(251 191 36 / 0.3);
+    background-color: color-mix(in srgb, var(--color-filler) 30%, transparent);
   }
 
   .word-silence {
-    background-color: rgb(167 139 250 / 0.2);
-    color: rgb(167 139 250);
+    background-color: color-mix(in srgb, var(--color-silence) 20%, transparent);
+    color: var(--color-silence-text);
     border-radius: 0.125rem;
     padding-left: 0.125rem;
     padding-right: 0.125rem;
@@ -169,12 +202,12 @@
   }
 
   .word-silence:hover {
-    background-color: rgb(167 139 250 / 0.3);
+    background-color: color-mix(in srgb, var(--color-silence) 30%, transparent);
   }
 
   .word-selected {
-    background-color: rgb(99 102 241 / 0.3);
-    color: rgb(165 180 252);
+    background-color: color-mix(in srgb, var(--color-primary) 25%, transparent);
+    color: var(--color-foreground);
     border-radius: 0.125rem;
     padding-left: 0.125rem;
     padding-right: 0.125rem;

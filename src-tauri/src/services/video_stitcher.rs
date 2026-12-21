@@ -496,7 +496,7 @@ pub fn export_video_from_segments(
         cmd.arg("-i").arg(input);
     }
     let graph_file = if plan.graph.len() > MAX_INLINE_GRAPH {
-        let path = std::env::temp_dir().join(format!("cutclean_export_{}.txt", uuid::Uuid::new_v4()));
+        let path = std::env::temp_dir().join(format!("video_clean_up_tool_export_{}.txt", uuid::Uuid::new_v4()));
         fs::write(&path, &plan.graph).map_err(|e| format!("Failed to write export plan: {}", e))?;
         cmd.arg("-/filter_complex").arg(&path);
         Some(path)
@@ -675,7 +675,7 @@ mod tests {
             eprintln!("Skipped: FFmpeg is not installed");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("cutclean_test_{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("video_clean_up_tool_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         // The second clip has no sound and is three times as long.
         let clips: Vec<String> = [("1", true), ("3", false)]

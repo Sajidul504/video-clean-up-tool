@@ -29,19 +29,19 @@ pub enum ThemeMode {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: ThemeMode::Dark,
+            theme: ThemeMode::Light,
         }
     }
 }
 
 fn default_theme() -> ThemeMode {
-    ThemeMode::Dark
+    ThemeMode::Light
 }
 
 fn get_settings_path() -> Result<PathBuf, String> {
     let app_dir = dirs::data_local_dir()
         .ok_or("Failed to get app data directory")?;
-    let settings_dir = app_dir.join("cutclean");
+    let settings_dir = app_dir.join("video-clean-up-tool");
     fs::create_dir_all(&settings_dir)
         .map_err(|e| format!("Failed to create settings directory: {}", e))?;
     Ok(settings_dir.join(SETTINGS_FILE))

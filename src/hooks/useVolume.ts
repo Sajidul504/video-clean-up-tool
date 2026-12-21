@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 
-const STORAGE_KEY = "cutclean-volume";
+const STORAGE_KEY = "video-clean-up-tool-volume";
 /** Used when the sound is switched on again after the slider was moved to 0 */
 const AUDIBLE = 0.5;
 

@@ -18,8 +18,8 @@ interface ThemeContextValue {
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>("dark");
-  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("dark");
+  const [theme, setThemeState] = useState<ThemeMode>("light");
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
 
   // Load theme from Rust backend on mount
   useEffect(() => {
@@ -27,7 +27,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       .then((savedTheme) => {
         setThemeState(savedTheme as ThemeMode);
       })
-      .catch(() => setThemeState("dark"));
+      .catch(() => setThemeState("light"));
   }, []);
 
   // Resolve system theme and apply to document

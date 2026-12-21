@@ -1,4 +1,7 @@
-/** One colour for each type of removal, the same on the waveform, below it and in the legend */
+/**
+ * One colour for each type of removal, the same on the waveform, below it and in the legend.
+ * The colours are from the secondary palette of Southern Virginia University.
+ */
 
 import type { Segment } from "../types/segment";
 
@@ -20,35 +23,39 @@ interface RemovalStyle {
 export const REMOVAL_STYLES: Record<RemovalType, RemovalStyle> = {
   filler_word: {
     label: "Fillers",
-    dot: "bg-[#d97706]",
-    block: "bg-[#d97706]/35 border-[#d97706] hover:bg-[#d97706]/55",
-    background: "#8a4b06",
-    peak: "#d98a2b",
-    average: "#f3bd74",
+    // Yellow Sunset
+    dot: "bg-[#ffb703]",
+    block: "bg-[#ffb703]/35 border-[#ffb703] hover:bg-[#ffb703]/55",
+    background: "#996e02",
+    peak: "#ffc229",
+    average: "#ffdb81",
   },
   silence: {
     label: "Silences",
-    dot: "bg-[#8b5cf6]",
-    block: "bg-[#8b5cf6]/35 border-[#8b5cf6] hover:bg-[#8b5cf6]/55",
-    background: "#5b35b0",
-    peak: "#9f7bf0",
-    average: "#cdbaf9",
+    // Silver
+    dot: "bg-[#a0a1a2]",
+    block: "bg-[#a0a1a2]/35 border-[#a0a1a2] hover:bg-[#a0a1a2]/55",
+    background: "#606161",
+    peak: "#aeafb0",
+    average: "#d0d0d0",
   },
   transcript_cut: {
     label: "Deleted words",
-    dot: "bg-[#db2777]",
-    block: "bg-[#db2777]/35 border-[#db2777] hover:bg-[#db2777]/55",
-    background: "#8f1a4e",
-    peak: "#dc5a93",
-    average: "#f2a9c8",
+    // Medium Red Sunset
+    dot: "bg-[#f02d3a]",
+    block: "bg-[#f02d3a]/35 border-[#f02d3a] hover:bg-[#f02d3a]/55",
+    background: "#901b23",
+    peak: "#f24c58",
+    average: "#f8969c",
   },
   user_cut: {
     label: "Your cuts",
-    dot: "bg-[#0891b2]",
-    block: "bg-[#0891b2]/35 border-[#0891b2] hover:bg-[#0891b2]/55",
-    background: "#056479",
-    peak: "#2cb5d6",
-    average: "#a5e3f1",
+    // Orange Sunset
+    dot: "bg-[#fb8500]",
+    block: "bg-[#fb8500]/35 border-[#fb8500] hover:bg-[#fb8500]/55",
+    background: "#975000",
+    peak: "#fc9726",
+    average: "#fdc280",
   },
 };
 

@@ -38,7 +38,7 @@ export function CrashRecoveryDialog({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onDismiss()}>
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
-          <div className="flex items-center gap-2 text-amber-500">
+          <div className="flex items-center gap-2 text-warning-text">
             <AlertTriangle className="w-5 h-5" />
             <DialogTitle>Crash Recovery</DialogTitle>
           </div>
@@ -48,10 +48,10 @@ export function CrashRecoveryDialog({
         </DialogHeader>
 
         <div className="py-4">
-          <div className="flex items-start gap-3 p-4 rounded-lg bg-amber-500/10 border border-amber-500/20">
-            <Clock className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-3 p-4 rounded-lg bg-warning/10 border border-warning/20">
+            <Clock className="w-5 h-5 text-warning-text shrink-0 mt-0.5" />
             <div className="flex-1">
-              <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
+              <p className="text-sm font-medium text-warning-text">
                 Autosave available
               </p>
               <p className="text-xs text-muted-foreground mt-1">
@@ -70,7 +70,7 @@ export function CrashRecoveryDialog({
           <Button variant="outline" onClick={onDismiss}>
             Dismiss
           </Button>
-          <Button onClick={onRestore} className="bg-amber-500 hover:bg-amber-600">
+          <Button onClick={onRestore}>
             Restore Project
           </Button>
         </DialogFooter>

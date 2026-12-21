@@ -10,7 +10,7 @@
  */
 
 import { useState, useCallback } from "react";
-import { Video, Settings, Download, PanelLeftClose, PanelRightClose, FileText, FolderOpen, Save, Clock, Pencil, X } from "lucide-react";
+import { AudioLines, Settings, Download, PanelLeftClose, PanelRightClose, FileText, FolderOpen, Save, Clock, Pencil, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import {
@@ -129,9 +129,9 @@ export function TopBar({
         {/* App Logo */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-            <Video className="w-4 h-4 text-primary-foreground" />
+            <AudioLines className="w-4 h-4 text-primary-foreground" />
           </div>
-          <span className="font-semibold text-sm hidden sm:block">CutClean</span>
+          <span className="font-semibold text-sm hidden sm:block">Video Clean Up Tool</span>
         </div>
 
         <div className="h-6 w-px bg-border shrink-0" />

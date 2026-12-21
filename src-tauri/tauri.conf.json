@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CutClean",
+  "productName": "Video Clean Up Tool",
   "version": "0.1.0",
-  "identifier": "com.cutclean.app",
+  "identifier": "com.videocleanuptool.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "CutClean",
+        "title": "Video Clean Up Tool",
         "width": 1400,
         "height": 900,
         "resizable": true,

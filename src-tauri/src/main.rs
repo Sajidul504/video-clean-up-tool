@@ -7,5 +7,5 @@
  */
 
 fn main() {
-    cutclean::run()
+    video_clean_up_tool::run()
 }

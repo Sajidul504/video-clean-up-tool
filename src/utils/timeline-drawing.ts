@@ -127,7 +127,7 @@ function waveformShape(view: TimelineView, waveform: WaveformData, kind: "peak" 
 function drawWaveform(ctx: CanvasRenderingContext2D, view: TimelineView) {
   const { width, scrollLeft, zoom, duration, waveform, removed, colors } = view;
   const right = Math.min(width, duration * zoom - scrollLeft);
-  ctx.fillStyle = "#1d2b4f";
+  ctx.fillStyle = "#003d5b";
   ctx.fillRect(0, RULER_HEIGHT, right, WAVEFORM_HEIGHT);
 
   const visibleCuts = removed
@@ -139,7 +139,7 @@ function drawWaveform(ctx: CanvasRenderingContext2D, view: TimelineView) {
     .filter((cut) => cut.right > 0 && cut.left < width);
 
   if (!waveform || waveform.peaks.length === 0) {
-    ctx.fillStyle = "#a9bdf5";
+    ctx.fillStyle = "#8ecae6";
     ctx.font = "12px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(
@@ -158,7 +158,7 @@ function drawWaveform(ctx: CanvasRenderingContext2D, view: TimelineView) {
     ctx.fillStyle = inner;
     ctx.fill(shapes.average);
   };
-  fill("#5f86ee", "#a9bdf5");
+  fill("#219ebc", "#8ecae6");
 
   // Removed parts: the same waveform in the colour of their type
   for (const type of REMOVAL_TYPES) {

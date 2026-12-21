@@ -48,7 +48,7 @@ export function Toaster() {
           closeButton: "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
           success: "border-success/30 bg-success/10",
           error: "border-destructive/30 bg-destructive/10",
-          warning: "border-amber-500/30 bg-amber-500/10",
+          warning: "border-warning/30 bg-warning/10",
           info: "border-primary/30 bg-primary/10",
         },
       }}
